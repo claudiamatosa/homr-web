@@ -61,14 +61,14 @@ homr's `main` at the pinned commit, not release 0.7.1: newer reading models (617
 
 `models.json` in the repository lists each model: the homr release file, its SHA-256 from the release, the ONNX file inside it, and once uploaded, the Hugging Face commit, size and SHA-256 of the ONNX file.
 
-| Model | homr release file | Use |
-|---|---|---|
-| Segmentation | `segnet_308-…_fp16.zip` | finds staff lines, notes, symbols |
-| Encoder | `encoder_pytorch_model_617-…zip` (fp32) | reads one staff image |
-| Decoder | `decoder_pytorch_model_617-…zip` (fp32) | writes the tokens for that staff |
-| Staff relations | `staff_relations_pdmx2-…zip` | which staves belong together |
-| Staff pieces | `staff_pieces_h1-…zip` | joins pieces of one staff |
-| Numbers | `numbers_v1.zip` | reads tuplet and other numbers |
+| Model           | homr release file                       | Use                               |
+| --------------- | --------------------------------------- | --------------------------------- |
+| Segmentation    | `segnet_308-…_fp16.zip`                 | finds staff lines, notes, symbols |
+| Encoder         | `encoder_pytorch_model_617-…zip` (fp32) | reads one staff image             |
+| Decoder         | `decoder_pytorch_model_617-…zip` (fp32) | writes the tokens for that staff  |
+| Staff relations | `staff_relations_pdmx2-…zip`            | which staves belong together      |
+| Staff pieces    | `staff_pieces_h1-…zip`                  | joins pieces of one staff         |
+| Numbers         | `numbers_v1.zip`                        | reads tuplet and other numbers    |
 
 The spike measured fp16 segmentation and fp32 encoder and decoder as the fastest mix in Chrome. Check the precision choice for each model again against native homr.
 

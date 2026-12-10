@@ -41,12 +41,14 @@ This is the first of several plans. The port, the library and its interface, and
 ### Task 1: Repository setup, model list and the preparing script
 
 **Files:**
+
 - Create: `package.json`, `package-lock.json`, `.nvmrc` (`24.18.1`), `tsconfig.json`, `biome.json`, `.gitignore`
 - Create: `models.json`
 - Create: `scripts/prepareModels.ts`
 - Test: `scripts/prepareModels.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `models.json`: `{ "homrCommit": string, "release": "https://github.com/liebharc/homr/releases/download/onnx_checkpoints/", "huggingFace": { "repository": "hyperraccoon/homr-web", "commit": string | null }, "models": ModelEntry[] }`, with `ModelEntry = { name: 'segmentation' | 'encoder' | 'decoder' | 'staffRelations' | 'staffPieces' | 'numbers'; release: string; releaseSha256: string; onnx: string; bytes: number | null; sha256: string | null }`.
   - `prepareModels(manifest, { fetchFile: (url: string) => Promise<Uint8Array>; outDir: string }): Promise<{ name: string; onnx: string; bytes: number; sha256: string }[]>`
@@ -74,6 +76,7 @@ This is the first of several plans. The port, the library and its interface, and
 ### Task 2: The upload workflow and the model card
 
 **Files:**
+
 - Create: `scripts/modelCard.ts`
 - Test: `scripts/modelCard.test.ts`
 - Create: `scripts/upload/requirements.txt` (huggingface_hub, exact version with hashes)
@@ -82,6 +85,7 @@ This is the first of several plans. The port, the library and its interface, and
 - Modify: `models.json` (after the run)
 
 **Interfaces:**
+
 - Consumes: `prepareModels` CLI and `prepared.json` from Task 1.
 - Produces: `modelCard(manifest, prepared): string`, the Hugging Face `README.md`; after the run, `models.json` with `huggingFace.commit`, `bytes` and `sha256` filled in, which later plans export as `MODELS`.
 
@@ -110,6 +114,7 @@ This is the first of several plans. The port, the library and its interface, and
 ### Task 3: The test pieces
 
 **Files:**
+
 - Create: `corpus/make_pieces.py` (from `spike/make_samples.py`), `corpus/requirements.txt` (verovio, resvg-py, pillow, pypdf; exact versions with hashes)
 - Create: `corpus/pieces/<piece>/answer.musicxml`, `score.pdf`, `scan.pdf` for each generated piece
 - Create: `corpus/real/rieding-op35/score.pdf` (first 3 pages of IMSLP 52908), `corpus/real/rieding-op35/SOURCE.md`
@@ -118,6 +123,7 @@ This is the first of several plans. The port, the library and its interface, and
 - Test: `corpus/pieces.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `listPieces(root = 'corpus'): Piece[]`, with `Piece = { name: string; kind: 'generated' | 'real' | 'private'; files: string[] /* PDFs or images, in page order */; answer?: string /* answer.musicxml, generated pieces only */ }`. Private pieces are listed only if `corpus/private` exists, each subfolder one piece.
   - `node corpus/drawPages.ts` draws every page of every piece with PDF.js in Playwright's Chromium at 300 dpi into `corpus/pages/<piece>/<variant>/NNN.png` (`variant` is `score` or `scan` for generated pieces, `pages` otherwise; images are copied).
@@ -148,12 +154,14 @@ This is the first of several plans. The port, the library and its interface, and
 ### Task 4: homr's reference answers, and comparing music
 
 **Files:**
+
 - Create: `reference/requirements.txt` (homr from git at the pinned commit, with its dependencies, exact and hashed), `reference/run_homr.py`
 - Create: `corpus/reference/<piece>/<variant>.musicxml`, `corpus/reference/README.md`
 - Create: `test/sameMusic.ts`
 - Test: `test/sameMusic.test.ts`
 
 **Interfaces:**
+
 - Consumes: `corpus/pages` from Task 3.
 - Produces:
   - `reference/run_homr.py <pages folder> <out.musicxml>`: homr's answer for one piece, its pages read in order as one piece.

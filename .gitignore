@@ -1,0 +1,7 @@
+node_modules
+.tmp
+.superpowers
+models/
+corpus/private/
+corpus/pages/
+__pycache__
