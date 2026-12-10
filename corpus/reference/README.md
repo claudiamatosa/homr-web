@@ -9,7 +9,7 @@ Made on 10 December 2026 with `node reference/runAll.ts`, and remade the same da
 Versions:
 
 - homr at commit `a48efead7d740e536288f41edeeaaa7280d42273`, with the packages in `reference/requirements.txt` (onnxruntime 1.31.1 and opencv-python-headless 5.0.0.93, the same versions as onnxruntime-web and OpenCV.js in homr-web; numpy 2.5.5), Python 3.13.
-- The models in `models.json`: segmentation fp16, encoder and decoder fp32, all on the CPU, as in the browser. No title detection.
+- The models in `models.json`, all fp32, on the CPU, as in the browser (homr's own choice without a GPU). No title detection.
 - Pages drawn by `corpus/drawPages.ts` with PDF.js 6.5.438 in Chromium 159.0.8154.6 at 300 dpi.
 
 Answers for the user's private pieces are made the same way but stay in `corpus/private`, out of git.

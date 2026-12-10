@@ -103,7 +103,7 @@ export async function extract(
 
   const runBatch = async () => {
     const input = new Float32Array(batch.length * plane);
-    batch.forEach(([y, x], i) => extractPatch(image, y, x, size, input, i * plane));
+    for (const [i, [y, x]] of batch.entries()) extractPatch(image, y, x, size, input, i * plane);
     const data = fp16 ? Uint16Array.from(input, toFloat16) : input;
     const dims = [batch.length, 3, size, size];
     const { output } = await session.run({ input: { data, dims, type: fp16 ? 'float16' : 'float32' } });

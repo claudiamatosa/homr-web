@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import type { Manifest, Prepared } from './prepareModels.ts';
 
 const DESCRIPTIONS: Record<string, string> = {
-  segmentation: 'Finds staff lines, notes and other symbols on a page (fp16).',
+  segmentation: 'Finds staff lines, notes and other symbols on a page.',
   encoder: 'Reads the image of one staff (transformer encoder).',
   decoder: 'Writes the music of that staff, one token at a time (transformer decoder).',
   staffRelations: 'Decides which staves belong together.',
