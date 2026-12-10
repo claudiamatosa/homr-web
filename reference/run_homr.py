@@ -30,10 +30,10 @@ def place_models(models: Path) -> None:
         staff_relations.horizontal_model_path,
         number_recognition.model_path,
     ]
+    # Always replaced, so that an older model left in homr's folder is never used.
     for path in map(Path, paths):
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(models / path.name, path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(models / path.name, path)
 
 
 def read(pages: Path, out: Path) -> None:

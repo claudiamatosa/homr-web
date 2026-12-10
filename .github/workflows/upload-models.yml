@@ -41,7 +41,12 @@ jobs:
         id: upload
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: echo "commit=$(python scripts/upload/upload.py models | tail -n 1)" >> "$GITHUB_OUTPUT"
+        # A plain assignment keeps the script's exit status, so a failed upload stops the job here.
+        run: |
+          output=$(python scripts/upload/upload.py models)
+          commit=${output##*$'\n'}
+          test -n "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Summary for models.json
         env:
           COMMIT: ${{ steps.upload.outputs.commit }}

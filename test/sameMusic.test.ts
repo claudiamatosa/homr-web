@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { differences, musicOf } from './sameMusic.ts';
 
 /** One violin bar in G: G4 quarter, A4 quarter, B4 half; `divisions` sets the unit. */
@@ -26,7 +26,7 @@ test('finds no differences in the same music written differently', () => {
 
 test('names a wrong pitch by part, bar and note', () => {
   expect(differences(musicOf(bar()), musicOf(bar({ a: '<step>C</step>' })))).toEqual([
-    'part 1, bar 1, note 2: expected A4 quarter, found C4 quarter',
+    'part 1, bar 1, note 2: expected A4 quarter at 1, found C4 quarter at 1',
   ]);
 });
 
@@ -77,4 +77,48 @@ test('compares the notes of a chord in any order', () => {
       .replace('§2', first.replace('<note>', '<note><chord/>'));
   };
   expect(differences(musicOf(chord('D', 'B')), musicOf(reordered(chord('D', 'B'))))).toEqual([]);
+});
+
+describe('does not call different music the same', () => {
+  const note = (step: string, octave: number, more = '', duration = 1, type = 'quarter') =>
+    `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${duration}</duration><voice>1</voice><type>${type}</type>${more}</note>`;
+  const chord = (more = '', duration = 1) =>
+    note('D', 4) + note('B', 4, more, duration).replace('<note>', '<note><chord/>');
+  const music = (body: string, attributes = '<clef><sign>G</sign><line>2</line></clef>') =>
+    musicOf(
+      `<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions>${attributes}</attributes>${body}</measure></part></score-partwise>`,
+    );
+
+  test('a tie on the upper note of a chord', () => {
+    expect(differences(music(chord()), music(chord('<tie type="start"/>')))).toHaveLength(1);
+  });
+
+  test('a chord note of another length', () => {
+    expect(differences(music(chord()), music(chord('', 2)))).toHaveLength(1);
+  });
+
+  test('a note on another staff', () => {
+    expect(differences(music(note('G', 4, '<staff>1</staff>')), music(note('G', 4, '<staff>2</staff>')))).toHaveLength(
+      1,
+    );
+  });
+
+  test('a note at another place in the bar', () => {
+    const first =
+      note('G', 4) + note('A', 4) + '<backup><duration>2</duration></backup>' + note('D', 4, '<voice>2</voice>');
+    const later =
+      note('G', 4) + note('A', 4) + '<backup><duration>1</duration></backup>' + note('D', 4, '<voice>2</voice>');
+    expect(differences(music(first), music(later))).toHaveLength(1);
+  });
+
+  test('grace notes of another type', () => {
+    const grace = (type: string) =>
+      `<note><grace/><pitch><step>A</step><octave>4</octave></pitch><voice>1</voice><type>${type}</type></note>${note('G', 4)}`;
+    expect(differences(music(grace('eighth')), music(grace('16th')))).toHaveLength(1);
+  });
+
+  test('an octave clef', () => {
+    const octave = '<clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>';
+    expect(differences(music(note('G', 4)), music(note('G', 4), octave))).toHaveLength(1);
+  });
 });

@@ -3,7 +3,11 @@
  * Playwright's Chromium, at 300 dpi, as homr-web will. homr reads the same images to make the reference answers, so
  * the comparison leaves out differences between PDF renderers.
  *
- * Usage: node corpus/drawPages.ts   (writes corpus/pieces/<piece>/score.pdf and corpus/pages/<piece>/<variant>/)
+ * Usage: node corpus/drawPages.ts [--print]   (writes corpus/pages/<piece>/<variant>/)
+ *
+ * The clean PDFs, corpus/pieces/<piece>/score.pdf, are committed: they are printed only when missing, or again with
+ * --print after make_pieces.py changes a piece. Either way, pages are drawn only on the kind of computer and the
+ * Chromium recorded in corpus/drawing.json.
  */
 import {
   copyFileSync,
@@ -17,14 +21,15 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, relative, resolve } from 'node:path';
+import { extname, join, relative, resolve, sep } from 'node:path';
 import { chromium } from '@playwright/test';
+import { type Drawing, drawingProblem } from './drawing.ts';
 import { listPieces } from './pieces.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const OUT = join(ROOT, 'corpus', 'pages');
-/** Pages are drawn in this browser only: another may give slightly different pixels. */
-const CHROMIUM = readFileSync(join(ROOT, 'corpus', 'chromium-version.txt'), 'utf8').trim();
+const RECORDED: Drawing = JSON.parse(readFileSync(join(ROOT, 'corpus', 'drawing.json'), 'utf8'));
+const PRINT = process.argv.includes('--print');
 const DPI = 300;
 const TYPES: Record<string, string> = {
   '.mjs': 'text/javascript',
@@ -37,7 +42,7 @@ const TYPES: Record<string, string> = {
 async function serve() {
   const server = createServer((request, response) => {
     const path = resolve(ROOT, `.${decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname)}`);
-    if (!path.startsWith(ROOT) || !existsSync(path)) {
+    if (!path.startsWith(ROOT + sep) || !existsSync(path)) {
       response.writeHead(404).end();
       return;
     }
@@ -49,9 +54,14 @@ async function serve() {
 }
 
 const browser = await chromium.launch();
-if (browser.version() !== CHROMIUM) {
+const problem = drawingProblem(RECORDED, {
+  chromium: browser.version(),
+  platform: process.platform,
+  arch: process.arch,
+});
+if (problem) {
   await browser.close();
-  throw new Error(`Pages are drawn with Chromium ${CHROMIUM}, not ${browser.version()}. Install Playwright's.`);
+  throw new Error(problem);
 }
 console.log(`Chromium ${browser.version()}`);
 const { server, base } = await serve();
@@ -61,6 +71,7 @@ try {
   // The clean score: each SVG page on its own A4 page, as vectors.
   for (const piece of listPieces(join(ROOT, 'corpus')).filter((p) => p.kind === 'generated')) {
     const folder = join(ROOT, 'corpus', 'pieces', piece.name);
+    if (!PRINT && existsSync(join(folder, 'score.pdf'))) continue;
     const svgs = readdirSync(folder)
       .filter((name) => /^page-\d+\.svg$/.test(name))
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));

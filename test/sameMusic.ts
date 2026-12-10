@@ -24,8 +24,14 @@ interface Note {
   tie: string;
   tuplet: string;
   chord: boolean;
+  /** "grace eighth", "slash 16th", or empty. */
   grace: string;
   voice: number;
+  staff: string;
+  /** Where the note starts, in quarter notes from the start of the bar. */
+  onset: string;
+  /** For a chord: each note's pitch, length, tie and tuplet, from the lowest. */
+  notes?: string;
 }
 
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
@@ -44,6 +50,9 @@ export function musicOf(xml: string): Music {
     const bars = children(part, 'measure').map((measure): Bar => {
       const changes: string[] = [];
       const notes: Note[] = [];
+      // Where the next note starts, in divisions; backup and forward move it.
+      let cursor = 0;
+      let lastStart = 0;
       for (const element of measure.children) {
         if (element.localName === 'attributes') {
           const given = Number(text(element, 'divisions'));
@@ -51,9 +60,15 @@ export function musicOf(xml: string): Music {
           for (const key of children(element, 'key')) changes.push(`key ${text(key, 'fifths')}`);
           for (const time of children(element, 'time'))
             changes.push(`time ${text(time, 'beats')}/${text(time, 'beat-type')}`);
-          for (const clef of children(element, 'clef'))
-            changes.push(`clef ${clef.getAttribute('number') ?? '1'} ${text(clef, 'sign')}${text(clef, 'line')}`);
+          for (const clef of children(element, 'clef')) {
+            const octave = text(clef, 'clef-octave-change');
+            changes.push(
+              `clef ${clef.getAttribute('number') ?? '1'} ${text(clef, 'sign')}${text(clef, 'line')}${octave ? ` ${octave}` : ''}`,
+            );
+          }
         }
+        if (element.localName === 'backup') cursor -= Number(text(element, 'duration') || 0);
+        if (element.localName === 'forward') cursor += Number(text(element, 'duration') || 0);
         if (element.localName !== 'note') continue;
         const step = text(element, 'pitch > step');
         const alter = Number(text(element, 'pitch > alter') || 0);
@@ -65,15 +80,23 @@ export function musicOf(xml: string): Music {
         const voice = text(element, 'voice') || '1';
         if (!voices.has(voice)) voices.set(voice, voices.size + 1);
         const actual = text(element, 'time-modification > actual-notes');
+        const chord = Boolean(element.querySelector('chord'));
+        const start = chord || grace ? lastStart : cursor;
+        if (!chord && !grace) {
+          lastStart = cursor;
+          cursor += duration;
+        }
         notes.push({
           pitch,
           length: grace ? '' : fraction(duration, divisions),
           type: text(element, 'type'),
           tie: [...element.querySelectorAll(':scope > tie')].map((tie) => tie.getAttribute('type')).join(' '),
           tuplet: actual ? `${actual}:${text(element, 'time-modification > normal-notes')}` : '',
-          chord: Boolean(element.querySelector('chord')),
-          grace: grace ? (grace.getAttribute('slash') === 'yes' ? 'slash' : 'grace') : '',
+          chord,
+          grace: grace ? `${grace.getAttribute('slash') === 'yes' ? 'slash' : 'grace'} ${text(element, 'type')}` : '',
           voice: voices.get(voice)!,
+          staff: text(element, ':scope > staff') || '1',
+          onset: fraction(chord || !grace ? start : cursor, divisions),
         });
       }
       return { changes: changes.sort(), notes: withChords(notes) };
@@ -97,8 +120,13 @@ function withChords(notes: Note[]): Note[] {
   let chord: Note[] = [];
   const close = () => {
     if (!chord.length) return;
-    const pitches = chord.map((note) => note.pitch).sort((a, b) => height(a) - height(b));
-    merged.push({ ...chord[0], pitch: pitches.join('+'), chord: chord.length > 1 });
+    const sorted = [...chord].sort((a, b) => height(a.pitch) - height(b.pitch));
+    merged.push({
+      ...chord[0],
+      pitch: sorted.map((note) => note.pitch).join('+'),
+      chord: chord.length > 1,
+      notes: sorted.map((note) => [note.pitch, note.length, note.tie, note.tuplet].join('/')).join('+'),
+    });
     chord = [];
   };
   for (const note of notes) {
@@ -118,6 +146,8 @@ const describe = (note?: Note) =>
         note.tie && `tie ${note.tie}`,
         note.tuplet && `tuplet ${note.tuplet}`,
         note.voice > 1 && `voice ${note.voice}`,
+        note.staff !== '1' && `staff ${note.staff}`,
+        `at ${note.onset}`,
       ]
         .filter(Boolean)
         .join(' ')
@@ -126,7 +156,9 @@ const describe = (note?: Note) =>
 const same = (a?: Note, b?: Note) =>
   a !== undefined &&
   b !== undefined &&
-  (['pitch', 'length', 'tie', 'tuplet', 'chord', 'grace', 'voice'] as const).every((key) => a[key] === b[key]);
+  (['pitch', 'length', 'tie', 'tuplet', 'chord', 'grace', 'voice', 'staff', 'onset', 'notes'] as const).every(
+    (key) => a[key] === b[key],
+  );
 
 /** What differs, one line each, such as "part 1, bar 12, note 3: expected F#5 quarter, found F5 quarter". */
 export function differences(expected: Music, actual: Music): string[] {
