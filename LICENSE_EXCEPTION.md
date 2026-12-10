@@ -27,12 +27,12 @@ combination. You may license the Independent Modules under terms of your
 choice, provided that:
 
 a. The homr Library, including all your changes to it, remains licensed under
-the AGPL with this permission, and you provide its Corresponding Source as
-AGPL section 6 requires.
+   the AGPL with this permission, and you provide its Corresponding Source as
+   AGPL section 6 requires.
 b. The combination shows "Uses homr (https://github.com/liebharc/homr),
-licensed under AGPL-3.0" in its Appropriate Legal Notices, for example on an
-About or credits screen. If the combination has no user interface, the
-notice goes into its documentation.
+   licensed under AGPL-3.0" in its Appropriate Legal Notices, for example on an
+   About or credits screen. If the combination has no user interface, the
+   notice goes into its documentation.
 
 ## 2. Independent Module
 
