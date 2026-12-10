@@ -1,0 +1,57 @@
+name: Upload models
+
+# Copies homr's models from its GitHub release to Hugging Face, where web pages can download them. Started by hand
+# from the Actions tab, after models.json changes. Each release file is checked against its recorded SHA-256 first.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Upload to Hugging Face
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check the Hugging Face token is set
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::The HF_TOKEN repository secret is missing. Add it under Settings, Secrets and variables, Actions."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Download, check and unzip the models
+        run: node scripts/prepareModels.ts models
+      - name: Write the model card
+        run: node scripts/modelCard.ts models
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r scripts/upload/requirements.txt
+      - name: Upload
+        id: upload
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: echo "commit=$(python scripts/upload/upload.py models | tail -n 1)" >> "$GITHUB_OUTPUT"
+      - name: Summary for models.json
+        env:
+          COMMIT: ${{ steps.upload.outputs.commit }}
+        run: |
+          {
+            echo "## Uploaded to hyperraccoon/homr-web"
+            echo
+            echo "Hugging Face commit: \`$COMMIT\`"
+            echo
+            echo "| Model | File | Bytes | SHA-256 |"
+            echo "|---|---|---|---|"
+            node -e 'for (const m of require("./models/prepared.json")) console.log(`| ${m.name} | ${m.onnx} | ${m.bytes} | ${m.sha256} |`)'
+          } >> "$GITHUB_STEP_SUMMARY"
