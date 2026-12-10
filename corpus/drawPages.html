@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Draw pages</title>
+<script type="module">
+  // Draws each page of a PDF on a white canvas, at a resolution in dots per inch, and returns them as PNGs in base64.
+  import * as pdfjs from '/node_modules/pdfjs-dist/build/pdf.mjs';
+
+  pdfjs.GlobalWorkerOptions.workerSrc = '/node_modules/pdfjs-dist/build/pdf.worker.mjs';
+
+  window.drawPdf = async (url, dpi) => {
+    // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports need the standard fonts.
+    const assets = '/node_modules/pdfjs-dist/';
+    const task = pdfjs.getDocument({
+      url,
+      isEvalSupported: false,
+      wasmUrl: `${assets}wasm/`,
+      cMapUrl: `${assets}cmaps/`,
+      standardFontDataUrl: `${assets}standard_fonts/`,
+      iccUrl: `${assets}iccs/`,
+    });
+    const pdf = await task.promise;
+    const pages = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const viewport = page.getViewport({ scale: dpi / 72 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const context = canvas.getContext('2d');
+      context.fillStyle = 'white';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, canvasContext: context, viewport }).promise;
+      pages.push(canvas.toDataURL('image/png').split(',')[1]);
+      page.cleanup();
+    }
+    await task.destroy();
+    return pages;
+  };
+</script>
