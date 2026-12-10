@@ -3,7 +3,7 @@
   "release": "https://github.com/liebharc/homr/releases/download/onnx_checkpoints/",
   "huggingFace": {
     "repository": "hyperraccoon/homr-web",
-    "commit": null
+    "commit": "64e07c63d8169717f5fe033a71295e655ce43910"
   },
   "models": [
     {
@@ -11,48 +11,48 @@
       "release": "segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f_fp16.zip",
       "releaseSha256": "8d05a37fe76829673bc9def0a7caf168e5860aa4d1a8f7ac1b6123aa69fe3d82",
       "onnx": "segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f_fp16.onnx",
-      "bytes": null,
-      "sha256": null
+      "bytes": 28667207,
+      "sha256": "60f495496cb41473c0521d0811d8f44b9d5cff892d287974a8aebb3eaee2fa83"
     },
     {
       "name": "encoder",
       "release": "encoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.zip",
       "releaseSha256": "788a5a12836a4ec650ce1003f804ca9bcedfef748a2731bae403fd7be950cf89",
       "onnx": "encoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.onnx",
-      "bytes": null,
-      "sha256": null
+      "bytes": 52827838,
+      "sha256": "5d3e126bf82659119f043d02e175049fb6caee258d10722655baa2e5dbbc0101"
     },
     {
       "name": "decoder",
       "release": "decoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.zip",
       "releaseSha256": "92de68e9e5c83164e23c65b8e07f6ace3cc8df86eac26635bceeed7e6a33c978",
       "onnx": "decoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.onnx",
-      "bytes": null,
-      "sha256": null
+      "bytes": 47357593,
+      "sha256": "a9ec701ded132e720807b1d0910bc6ee0677cba1c2807a4d4c82cdf5ba48c691"
     },
     {
       "name": "staffRelations",
       "release": "staff_relations_pdmx2-cc40992a36690003f7ed2bebe197016f19242fa6.zip",
       "releaseSha256": "d661c4c5b01d59e5a7a62d5d2f6e85ca59f511f752803fccbb71ec1fdc637034",
       "onnx": "staff_relations_pdmx2-cc40992a36690003f7ed2bebe197016f19242fa6.onnx",
-      "bytes": null,
-      "sha256": null
+      "bytes": 1573197,
+      "sha256": "893336b40287303b335b3c9ff9c678316e6f00d95e87973fe12cd0e4d0b2a582"
     },
     {
       "name": "staffPieces",
       "release": "staff_pieces_h1-165e413e0edb2d8d2486e2bface8f345e6641ec9.zip",
       "releaseSha256": "fab3364f98cb161ca7bbbd4ad71f0770b038b92a319a9fdd4604c3c745e34eb3",
       "onnx": "staff_pieces_h1-165e413e0edb2d8d2486e2bface8f345e6641ec9.onnx",
-      "bytes": null,
-      "sha256": null
+      "bytes": 1378747,
+      "sha256": "24c77f647cb0f8f01480089c2f43648c7aead76e75d0ab26667445f3e2fd3f65"
     },
     {
       "name": "numbers",
       "release": "numbers_v1.zip",
       "releaseSha256": "9e110413494360be33db1653a403df90085f2cf3e73e6b34cfa7519fdd027473",
       "onnx": "numbers_v1.onnx",
-      "bytes": null,
-      "sha256": null
+      "bytes": 14226192,
+      "sha256": "9631b7de3c1300f1388d1580d1ed455a9bf19bf4c65be68c16da93ee5b4f8f48"
     }
   ]
 }
