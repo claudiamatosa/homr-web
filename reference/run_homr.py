@@ -1,7 +1,8 @@
 """homr's own answer for one test piece: its pages, read in order as one piece, as homr-web reads them.
 
-Segmentation runs the fp16 model and the transformer the fp32 models, all on the CPU, as homr-web does in the
-browser, so that the comparison leaves out differences from model precision. No title detection, debug or cache.
+All three models run in full precision (fp32) on the CPU, as homr does without a GPU and as homr-web does in the
+browser: onnxruntime-web computes the fp16 segmentation model in half precision, which overflows, while
+onnxruntime in Python converts it to full precision, so only fp32 gives the same results on both sides. No title detection, debug or cache.
 The models are the ones prepared for Hugging Face (scripts/prepareModels.ts), copied in place, so homr downloads
 nothing.
 
@@ -17,13 +18,13 @@ import homr.main as main
 import homr.segmentation.inference_segnet as inference_segnet
 from homr import number_recognition, staff_relations
 from homr.music_xml_generator import XmlGeneratorArguments
-from homr.segmentation.config import segnet_path_onnx_fp16
+from homr.segmentation.config import segnet_path_onnx
 from homr.transformer.configs import default_config
 
 
 def place_models(models: Path) -> None:
     paths = [
-        segnet_path_onnx_fp16,
+        segnet_path_onnx,
         default_config.filepaths.encoder_path,
         default_config.filepaths.decoder_path,
         staff_relations.model_path,
@@ -37,7 +38,7 @@ def place_models(models: Path) -> None:
 
 
 def read(pages: Path, out: Path) -> None:
-    # No GPU, so segmentation takes homr's CPU path for its fp16 model.
+    # No GPU: homr's CPU path, with the fp32 models.
     for module in (main, inference_segnet):
         for name in ("cuda_available", "rocm_available", "coreml_available"):
             if hasattr(module, name):
@@ -49,7 +50,7 @@ def read(pages: Path, out: Path) -> None:
         read_staff_positions=False,
         selected_staff=-1,
         transformer_use_gpu=False,
-        segnet_use_gpu=True,
+        segnet_use_gpu=False,
         coreml_encoder=False,
         title_detection=False,
     )

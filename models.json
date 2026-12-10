@@ -8,11 +8,11 @@
   "models": [
     {
       "name": "segmentation",
-      "release": "segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f_fp16.zip",
-      "releaseSha256": "8d05a37fe76829673bc9def0a7caf168e5860aa4d1a8f7ac1b6123aa69fe3d82",
-      "onnx": "segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f_fp16.onnx",
-      "bytes": 28667207,
-      "sha256": "60f495496cb41473c0521d0811d8f44b9d5cff892d287974a8aebb3eaee2fa83"
+      "release": "segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f.zip",
+      "releaseSha256": "1d4277354a8397a6830ef1279232e6d989c2d254b7451525e53ff3d3754b1f70",
+      "onnx": "segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f.onnx",
+      "bytes": 57311361,
+      "sha256": "6ed36640db4ef5d223098b6d5efe4eda97c66b24a2c72faab8a018c749003a8d"
     },
     {
       "name": "encoder",
