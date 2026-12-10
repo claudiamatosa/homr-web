@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import run_homr  # noqa: E402
 
 OUT = Path(sys.argv[3])
-state = {"page": 0, "stages": {}}
+state = {"page": 0, "stages": {}, "recorders": {}}
 
 
 class Recorder:
@@ -51,7 +51,7 @@ class Recorder:
         seen = seen if seen is not None else set()
         if isinstance(value, np.ndarray):
             name = f"a{len(self.arrays)}"
-            self.arrays[name] = value
+            self.arrays[name] = value.copy()
             return {"array": name}
         if isinstance(value, np.generic):
             return self.plain(value.item(), seen)
@@ -81,9 +81,14 @@ class Recorder:
 
 
 def record(stage: str, **values) -> None:  # noqa: ANN003
-    """Adds values to the current page's stage. A value recorded twice becomes a list, in call order."""
+    """
+    Adds values to the current page's stage, copied as they are now: homr changes some objects after a step
+    returns. A value recorded twice becomes a list, in call order.
+    """
     stages = state["stages"].setdefault(stage, {})
+    recorder = state["recorders"].setdefault(stage, Recorder())
     for name, value in values.items():
+        value = recorder.plain(value)
         if name in stages:
             if not isinstance(stages[name], list) or not stages.get(f"_{name}_list"):
                 stages[name] = [stages[name]]
@@ -97,12 +102,13 @@ def flush_page() -> None:
     folder = OUT / str(state["page"])
     folder.mkdir(parents=True, exist_ok=True)
     for stage, values in state["stages"].items():
-        recorder = Recorder()
-        data = recorder.plain({k: v for k, v in values.items() if not k.startswith("_")})
+        recorder = state["recorders"][stage]
+        data = {k: v for k, v in values.items() if not k.startswith("_")}
         (folder / f"{stage}.json").write_text(json.dumps(data))
         if recorder.arrays:
             np.savez_compressed(folder / f"{stage}.npz", **recorder.arrays)
     state["stages"] = {}
+    state["recorders"] = {}
 
 
 def wrap(module, name: str, after) -> None:  # noqa: ANN001

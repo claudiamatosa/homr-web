@@ -1,8 +1,7 @@
 // Ported from homr (https://github.com/liebharc/homr), homr/bounding_boxes.py, AGPL-3.0 with homr's exception.
-// The classes; the functions that make boxes from masks come with the steps that use them.
 import * as constants from './constants.ts';
-import { cv, mat, matFromArray, pointVector, withMats } from './cv.ts';
-import type { Image } from './image.ts';
+import { cv, mat, matFromArray, matVector, pointVector, withMats } from './cv.ts';
+import { type Image, toMat } from './image.ts';
 import { cropImage } from './imageUtils.ts';
 import type { NdArray } from './ndarray.ts';
 import { floorDiv, pyInt } from './python.ts';
@@ -14,15 +13,25 @@ export type RotatedRect = [Point, [number, number], number];
 export type Rect = [number, number, number, number];
 export type Polygon = Point[];
 
-/** cv2.boxPoints(box).astype(np.int64): corners in single precision, cut towards zero. */
-export function boxPointsInt(box: RotatedRect): Polygon {
-  const corners: { x: number; y: number }[] = cv().RotatedRect.points({
-    center: { x: box[0][0], y: box[0][1] },
-    size: { width: box[1][0], height: box[1][1] },
-    angle: box[2],
-  });
-  return corners.map(({ x, y }) => [Math.trunc(x), Math.trunc(y)]);
+/**
+ * cv2.boxPoints(box): OpenCV's RotatedRect::points, in single precision as its C++ computes it. OpenCV.js's own
+ * RotatedRect.points is JavaScript in double precision, which rounds differently.
+ */
+export function boxPoints(box: RotatedRect): Point[] {
+  const f = Math.fround;
+  const [cx, cy] = [f(box[0][0]), f(box[0][1])];
+  const [w, h] = [f(box[1][0]), f(box[1][1])];
+  const angle = (box[2] * Math.PI) / 180;
+  const b = f(f(Math.cos(angle)) * 0.5);
+  const a = f(f(Math.sin(angle)) * 0.5);
+  const p0: Point = [f(f(cx - f(a * h)) - f(b * w)), f(f(cy + f(b * h)) - f(a * w))];
+  const p1: Point = [f(f(cx + f(a * h)) - f(b * w)), f(f(cy - f(b * h)) - f(a * w))];
+  return [p0, p1, [f(f(2 * cx) - p0[0]), f(f(2 * cy) - p0[1])], [f(f(2 * cx) - p1[0]), f(f(2 * cy) - p1[1])]];
 }
+
+/** cv2.boxPoints(box).astype(np.int64): the corners, cut towards zero. */
+export const boxPointsInt = (box: RotatedRect): Polygon =>
+  boxPoints(box).map(([x, y]) => [Math.trunc(x), Math.trunc(y)]);
 
 /** cv2.ellipse2Poly(center, axes, angle, 0, 360, 1). */
 export function ellipse2Poly(center: Point, axes: Point, angle: number): Polygon {
@@ -272,4 +281,180 @@ export class BoundingEllipse extends AngledBoundingBox {
       this.debugId,
     );
   }
+}
+
+// Making boxes from masks.
+
+/** A contour as homr has it: int32 points of shape (n, 1, 2). */
+export const contourOf = (points: Int32Array): NdArray => ({
+  shape: [points.length / 2, 1, 2],
+  dtype: 'int32',
+  data: points,
+});
+
+const contourMat = (contour: NdArray) => matFromArray(contour.shape[0], 1, cv().CV_32SC2, contour.data as Int32Array);
+
+/** cv2.findContours(image, mode, CHAIN_APPROX_SIMPLE)[0], in OpenCV's order. */
+export function findContours(image: Image, mode: number): NdArray[] {
+  return withMats((keep) => {
+    const contours = keep(matVector());
+    cv().findContours(keep(toMat(image)), contours, keep(mat()), mode, cv().CHAIN_APPROX_SIMPLE);
+    const result: NdArray[] = [];
+    for (let i = 0; i < contours.size(); i++) {
+      const contour = keep(contours.get(i));
+      result.push(contourOf((contour.data32S as Int32Array).slice()));
+    }
+    return result;
+  });
+}
+
+const toRotatedRect = (r: {
+  center: { x: number; y: number };
+  size: { width: number; height: number };
+  angle: number;
+}): RotatedRect => [[r.center.x, r.center.y], [r.size.width, r.size.height], r.angle];
+
+export const minAreaRect = (contour: NdArray): RotatedRect =>
+  withMats((keep) => toRotatedRect(cv().minAreaRect(keep(contourMat(contour)))));
+
+const fitEllipse = (contour: NdArray): RotatedRect =>
+  withMats((keep) => toRotatedRect(cv().fitEllipse(keep(contourMat(contour)))));
+
+const hasValidSize = (box: RotatedRect) =>
+  !Number.isNaN(box[1][0]) && !Number.isNaN(box[1][1]) && box[1][0] > 0 && box[1][1] > 0;
+
+export function createRotatedBoundingBoxes(
+  image: Image,
+  {
+    skipMerging = false,
+    minSize = null,
+    maxSize = null,
+    thickenBoxes = null,
+  }: {
+    skipMerging?: boolean;
+    minSize?: [number, number] | null;
+    maxSize?: [number, number] | null;
+    thickenBoxes?: number | null;
+  } = {},
+): RotatedBoundingBox[] {
+  let boxes: RotatedBoundingBox[] = [];
+  for (const [i, contour] of findContours(image, cv().RETR_TREE).entries()) {
+    const fit = minAreaRect(contour);
+    if (!hasValidSize(fit)) continue;
+    const box = new RotatedBoundingBox(fit, contour, i);
+    if (minSize && (box.size[0] < minSize[0] || box.size[1] < minSize[1])) continue;
+    if (maxSize) {
+      if (maxSize[0] > 0 && box.size[0] > maxSize[0]) continue;
+      if (maxSize[1] > 0 && box.size[1] > maxSize[1]) continue;
+    }
+    boxes.push(box);
+  }
+  if (skipMerging) return boxes;
+  if (thickenBoxes !== null) boxes = boxes.map((box) => box.makeBoxThicker(thickenBoxes));
+  return getBoxForWholeGroup(mergeOverlayingBoundingBoxes(boxes));
+}
+
+export const createRotatedBoundingBox = (contour: NdArray, debugId: number) =>
+  new RotatedBoundingBox(minAreaRect(contour), contour, debugId);
+
+export function createBoundingEllipses(
+  image: Image,
+  {
+    skipMerging = false,
+    minSize = null,
+    maxSize = null,
+  }: { skipMerging?: boolean; minSize?: [number, number] | null; maxSize?: [number, number] | null } = {},
+): BoundingEllipse[] {
+  const boxes: BoundingEllipse[] = [];
+  for (const [i, contour] of findContours(image, cv().RETR_TREE).entries()) {
+    // OpenCV needs at least five points to fit an ellipse.
+    if (contour.shape[0] < 5) continue;
+    const fit = fitEllipse(contour);
+    if (!hasValidSize(fit)) continue;
+    const box = new BoundingEllipse(fit, contour, i);
+    if (minSize && (box.size[0] < minSize[0] || box.size[1] < minSize[1])) continue;
+    if (maxSize && (box.size[0] > maxSize[0] || box.size[1] > maxSize[1])) continue;
+    boxes.push(box);
+  }
+  if (skipMerging) return boxes;
+  return getEllipseForWholeGroup(mergeOverlayingBoundingBoxes(boxes));
+}
+
+const concatenate = (group: readonly AngledBoundingBox[]): NdArray => {
+  const parts = group.map((box) => box.contours!.data as Int32Array);
+  const data = new Int32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    data.set(part, at);
+    at += part.length;
+  }
+  return contourOf(data);
+};
+
+function getEllipseForWholeGroup(groups: AngledBoundingBox[][]): BoundingEllipse[] {
+  return groups.map((group) => {
+    const contour = concatenate(group);
+    return new BoundingEllipse(minAreaRect(contour), contour);
+  });
+}
+
+function getBoxForWholeGroup(groups: AngledBoundingBox[][]): RotatedBoundingBox[] {
+  return groups.map((group) => {
+    const contour = concatenate(group);
+    return new RotatedBoundingBox(minAreaRect(contour), contour);
+  });
+}
+
+export class UnionFind {
+  parent: number[];
+  rank: number[];
+
+  constructor(n: number) {
+    this.parent = Array.from({ length: n }, (_, i) => i);
+    this.rank = new Array(n).fill(0);
+  }
+
+  find(x: number): number {
+    if (this.parent[x] !== x) this.parent[x] = this.find(this.parent[x]);
+    return this.parent[x];
+  }
+
+  union(x: number, y: number) {
+    const [rootX, rootY] = [this.find(x), this.find(y)];
+    if (rootX === rootY) return;
+    if (this.rank[rootX] > this.rank[rootY]) this.parent[rootY] = rootX;
+    else if (this.rank[rootX] < this.rank[rootY]) this.parent[rootX] = rootY;
+    else {
+      this.parent[rootY] = rootX;
+      this.rank[rootX]++;
+    }
+  }
+}
+
+/** The boxes from `start` on that might touch a box; the exact check follows. */
+function touchCandidates(boxes: readonly AngledBoundingBox[], box: AngledBoundingBox, start: number): number[] {
+  const result: number[] = [];
+  const major = Math.max(...box.box[1]);
+  for (let j = start; j < boxes.length; j++) {
+    const other = boxes[j].box;
+    const distance = Math.hypot(other[0][0] - box.box[0][0], other[0][1] - box.box[0][1]);
+    // +1 as margin for rounding.
+    if (distance <= Math.max(...other[1]) + major + 1) result.push(j);
+  }
+  return result;
+}
+
+export function mergeOverlayingBoundingBoxes<T extends AngledBoundingBox>(boxes: readonly T[]): T[][] {
+  const n = boxes.length;
+  const uf = new UnionFind(n);
+  for (let i = 0; i < n - 1; i++)
+    for (const j of touchCandidates(boxes, boxes[i], i + 1))
+      if (uf.find(i) !== uf.find(j) && boxes[i].isOverlapping(boxes[j])) uf.union(i, j);
+  const groups = new Map<number, T[]>();
+  for (let i = 0; i < n; i++) {
+    const root = uf.find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root)!.push(boxes[i]);
+  }
+  return [...groups.values()];
 }

@@ -17,6 +17,12 @@ function sameNumber(a: number, b: number, tolerance: number) {
   return Math.abs(a - b) <= tolerance * Math.max(1, Math.abs(a), Math.abs(b));
 }
 
+/**
+ * Outline points (polygons) may be a pixel off: OpenCV.js and native OpenCV round the last bits of fitted boxes
+ * differently, and homr cuts outline points to whole pixels. Each outline with such a point is counted in `offByOne`.
+ */
+export const offByOne = { count: 0 };
+
 export function differencesFrom(actual: unknown, expected: unknown, path = '', tolerance = 1e-6, found: string[] = []) {
   if (found.length >= 10) return found;
   if (typeof expected === 'string' && expected in SPECIAL && typeof actual === 'number') expected = SPECIAL[expected];
@@ -24,9 +30,19 @@ export function differencesFrom(actual: unknown, expected: unknown, path = '', t
   if (typeof actual === 'bigint') actual = Number(actual);
   if (isNdArray(expected) || isNdArray(actual)) {
     const [a, b] = [flat(actual), flat(expected)];
+    const outline = path.endsWith('.polygon');
     if (a.length !== b.length) found.push(`${path}: ${a.length} values, expected ${b.length}`);
     else {
-      const i = a.findIndex((v, k) => !sameNumber(Number(v), Number(b[k]), tolerance));
+      let shifted = false;
+      const i = a.findIndex((v, k) => {
+        if (sameNumber(Number(v), Number(b[k]), tolerance)) return false;
+        if (outline && Math.abs(Number(v) - Number(b[k])) <= 1) {
+          shifted = true;
+          return false;
+        }
+        return true;
+      });
+      if (shifted) offByOne.count++;
       if (i >= 0) found.push(`${path}[${i}]: ${a[i]}, expected ${b[i]}`);
     }
     return found;
@@ -54,7 +70,6 @@ export function differencesFrom(actual: unknown, expected: unknown, path = '', t
     }
     const a = actual as Record<string, unknown>;
     for (const key of new Set([...Object.keys(e), ...Object.keys(a)])) {
-      if (key === 'contours' || key.startsWith('debug')) continue;
       if (!(key in a)) found.push(`${path}.${key}: missing`);
       else if (!(key in e)) found.push(`${path}.${key}: not in homr's`);
       else differencesFrom(a[key], e[key], `${path}.${key}`, tolerance, found);
