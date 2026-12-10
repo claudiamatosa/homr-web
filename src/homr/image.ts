@@ -1,5 +1,5 @@
 /** Page images as homr sees them: 8-bit, one channel or three in BGR order, as cv2.imread gives. */
-import { cv, mat, track } from './cv.ts';
+import { cv, mat } from './cv.ts';
 
 export interface Image {
   width: number;
@@ -32,5 +32,3 @@ export function bgr(rgba: { width: number; height: number; data: ArrayLike<numbe
   }
   return { width: rgba.width, height: rgba.height, channels: 3, data };
 }
-
-export { track };
