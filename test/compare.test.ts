@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { differencesFrom } from './compare.ts';
+import { differencesFrom, offByOne } from './compare.ts';
 
 test('reports a changed number, a missing field and a different array', () => {
   const recorded = {
@@ -30,15 +30,15 @@ test('allows rounding at the millionth, and compares lists with arrays by value'
       { polygon },
     ),
   ).toEqual([]);
-  expect(
-    differencesFrom(
-      {
-        polygon: [
-          [1, 2],
-          [3, 5],
-        ],
-      },
-      { polygon },
-    ),
-  ).toEqual(['.polygon[3]: 5, expected 4']);
+  // Outline points may be a pixel off, which is counted; two pixels are a difference.
+  const outline = (last: number) => ({
+    polygon: [
+      [1, 2],
+      [3, last],
+    ],
+  });
+  offByOne.count = 0;
+  expect(differencesFrom(outline(5), { polygon })).toEqual([]);
+  expect(offByOne.count).toBe(1);
+  expect(differencesFrom(outline(6), { polygon })).toEqual(['.polygon[3]: 6, expected 4']);
 });
