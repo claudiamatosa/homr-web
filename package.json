@@ -23,5 +23,9 @@
     "pdfjs-dist": "6.5.438",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@techstark/opencv-js": "5.0.0-release.1",
+    "onnxruntime-web": "1.31.1"
   }
 }
