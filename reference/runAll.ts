@@ -20,7 +20,9 @@ for (const piece of listPieces(join(ROOT, 'corpus'))) {
         ? join(ROOT, 'corpus', 'private', piece.name, 'reference', `${variant}.musicxml`)
         : join(ROOT, 'corpus', 'reference', piece.name, `${variant}.musicxml`);
     const started = Date.now();
-    execFileSync(python, [join(ROOT, 'reference', 'run_homr.py'), models, pages, out], { stdio: 'ignore' });
+    execFileSync(python, [join(ROOT, 'reference', 'run_homr.py'), models, pages, out], {
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
     console.log(`${piece.name}/${variant}: ${((Date.now() - started) / 1000).toFixed(0)} s`);
   }
 }
