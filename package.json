@@ -12,7 +12,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "biome check --error-on-warnings",
-    "format": "biome check --write"
+    "format": "biome check --write",
+    "build": "node scripts/build.ts",
+    "e2e": "npm run build && vite build --config e2e/vite.config.ts --logLevel warn && playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
@@ -20,12 +22,25 @@
     "@types/node": "26.6.11",
     "fflate": "0.8.4",
     "linkedom": "0.18.15",
-    "pdfjs-dist": "6.5.438",
     "typescript": "7.0.2",
+    "vite": "8.4.2",
     "vitest": "5.1.2"
   },
   "dependencies": {
     "@techstark/opencv-js": "5.0.0-release.1",
-    "onnxruntime-web": "1.31.1"
-  }
+    "onnxruntime-web": "1.31.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "LICENSE_EXCEPTION.md",
+    "LICENSE_WEIGHTS.md"
+  ]
 }

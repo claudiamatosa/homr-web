@@ -1,5 +1,20 @@
 /** ONNX models through onnxruntime-web, made from bytes the caller gives: the library fetches nothing itself. */
-import * as ort from 'onnxruntime-web';
+import type * as Ort from 'onnxruntime-web';
+
+let ort: typeof Ort | undefined;
+
+/**
+ * Says which onnxruntime-web build to use: the plain one in Node's tests, the WebGPU one in the worker. Its WebGPU
+ * build fetches its WebAssembly file by URL, which Node can't.
+ */
+export function setOrt(module: typeof Ort) {
+  ort = module;
+}
+
+function runtime(): typeof Ort {
+  if (!ort) throw new Error('No onnxruntime-web: call setOrt first');
+  return ort;
+}
 
 export type Provider = 'webgpu' | 'wasm';
 export interface Tensor {
@@ -16,13 +31,13 @@ export interface Session {
 }
 
 export async function createSession(bytes: Uint8Array, providers: Provider[] = ['wasm']): Promise<Session> {
-  const session = await ort.InferenceSession.create(bytes, { executionProviders: providers });
+  const session = await runtime().InferenceSession.create(bytes, { executionProviders: providers });
   return {
     inputNames: session.inputNames,
     outputNames: session.outputNames,
     async run(feeds) {
       const tensors = Object.fromEntries(
-        Object.entries(feeds).map(([name, t]) => [name, new ort.Tensor(t.type, t.data, t.dims)]),
+        Object.entries(feeds).map(([name, t]) => [name, new (runtime().Tensor)(t.type, t.data, t.dims)]),
       );
       const results = await session.run(tensors);
       return Object.fromEntries(
