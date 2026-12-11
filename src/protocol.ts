@@ -1,6 +1,30 @@
 import type { ReadErrorKind } from './errors.ts';
+import type { ModelName } from './homr/models.ts';
 
-/** The messages between the page's half of the library (src/index.ts) and its worker (src/worker.ts). */
+/** The messages between the page's half of the library (src/reader.ts) and its worker (src/worker.ts). */
+
+export type Providers = 'auto' | 'wasm';
+
+export interface PageResult {
+  /** Which file, counting from 1. */
+  file: number;
+  /** Which page of that file, counting from 1. */
+  page: number;
+  /** Staffs found; 0 for a page that was skipped. */
+  staves: number;
+  seconds: number;
+}
+
+export type Warning =
+  | { kind: 'empty-page'; file: number; page: number }
+  | { kind: 'low-resolution'; file: number; page: number; staffSpace: number }
+  | { kind: 'scaled-down'; file: number; page: number; from: [number, number]; to: [number, number] };
+
+export interface ReadResult {
+  musicXml: string;
+  pages: PageResult[];
+  warnings: Warning[];
+}
 
 /** Checks the worker can load OpenCV.js and make a session; used by the browser tests. */
 export interface SmokeMessage {
@@ -26,9 +50,17 @@ export interface DrawnPageMessage {
   data: Uint8Array;
 }
 
-export type ToWorker = SmokeMessage | PagesMessage;
+export type ToWorker =
+  | SmokeMessage
+  | PagesMessage
+  | { type: 'init'; providers: Providers; assets: string }
+  | { type: 'model'; name: ModelName; sha256: string; bytes: ArrayBuffer }
+  | { type: 'read'; id: number; files: Blob[] };
 
 export type FromWorker =
   | { type: 'smoke'; cv: boolean; session: boolean }
   | { type: 'pages'; pages: DrawnPageMessage[] }
+  | { type: 'loaded'; name: ModelName }
+  | { type: 'progress'; id: number; step: 'pages'; done: number; total: number }
+  | { type: 'result'; id: number; result: ReadResult }
   | { type: 'error'; id: number | null; message: string; kind?: ReadErrorKind; page?: number };

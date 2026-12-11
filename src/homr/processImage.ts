@@ -9,6 +9,7 @@ import type { Models } from './models.ts';
 import { generateXml, lastTimeSignatures, type TimeSignature } from './musicXmlGenerator.ts';
 import { filterPredictions } from './noiseFiltering.ts';
 import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
+import { median } from './python.ts';
 import { processConcat } from './relieur.ts';
 import { resizeImage } from './resize.ts';
 import { extract } from './segmentation/inferenceSegnet.ts';
@@ -45,41 +46,69 @@ async function predictionsOf(input: Image, models: Models): Promise<[InputPredic
   return [predictions, toInputImage];
 }
 
-/** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
-export async function processImage(
+/** What reading a page found, besides its MusicXML. */
+export interface PageInfo {
+  /** Staffs found; 0 for a page without any, which is skipped. */
+  staves: number;
+  /** The median distance between staff lines, in pixels of the page as given; 0 without staffs. */
+  staffSpace: number;
+}
+
+/** One page's MusicXML and what was found on it. */
+export async function readPage(
   image: Image,
   models: Models,
   inheritedTimes: (TimeSignature | null)[] | null = null,
-): Promise<Element> {
+): Promise<{ xml: Element; info: PageInfo }> {
   const [predictions, toInputImage] = await predictionsOf(image, models);
   let { staffs } = detectSingleStaffs(predictions);
   staffs = await joinPiecesWithModel(predictions, staffs, models.staffPieces);
   const [pairs, crops] = pageInputs(predictions, staffs);
   const multiStaffs = repairSystems(groupStaffs(staffs, pairs, await models.staffRelations.predict(crops)));
   const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
-  return generateXml({}, voices, '', inheritedTimes);
+  // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
+  const [x0] = toInputImage([0, 0]);
+  const [x1] = toInputImage([1, 0]);
+  const staffSpace = median(staffs.map((s) => s.averageUnitSize)) * Math.abs(x1 - x0);
+  return { xml: generateXml({}, voices, '', inheritedTimes), info: { staves: staffs.length, staffSpace } };
+}
+
+/** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
+export async function processImage(
+  image: Image,
+  models: Models,
+  inheritedTimes: (TimeSignature | null)[] | null = null,
+): Promise<Element> {
+  return (await readPage(image, models, inheritedTimes)).xml;
 }
 
 export interface RunOptions {
-  /** Called after each page, with its index and the seconds it took. */
-  onPage?: (page: number, seconds: number) => void;
+  /** Called after each page, with its index, the seconds it took and what was found on it. */
+  onPage?: (page: number, seconds: number, info: PageInfo) => void;
 }
 
-/** Reads pages in order into one piece; pages without a staff are skipped. */
-export async function runHomr(images: Image[], models: Models, { onPage }: RunOptions = {}): Promise<Element> {
+/** Reads pages in order into one piece, taking one page at a time; pages without a staff are skipped. */
+export async function runHomr(
+  images: Iterable<Image> | AsyncIterable<Image>,
+  models: Models,
+  { onPage }: RunOptions = {},
+): Promise<Element> {
   const pages: Element[] = [];
   // Each page continues in the time signature the previous page ends in.
   let times: (TimeSignature | null)[] | null = null;
-  for (const [index, image] of images.entries()) {
+  let index = 0;
+  for await (const image of images) {
     const started = performance.now();
+    let info: PageInfo = { staves: 0, staffSpace: 0 };
     try {
-      const xml = await processImage(image, models, times);
-      pages.push(xml);
-      times = lastTimeSignatures(xml);
+      const page = await readPage(image, models, times);
+      pages.push(page.xml);
+      info = page.info;
+      times = lastTimeSignatures(page.xml);
     } catch (error) {
       if (!(error instanceof NoStaffDetectedError)) throw error;
     }
-    onPage?.(index, (performance.now() - started) / 1000);
+    onPage?.(index++, (performance.now() - started) / 1000, info);
   }
   if (!pages.length) throw new NoStaffDetectedError('No staffs found on any page');
   return pages.length === 1 ? pages[0] : processConcat(pages)!;

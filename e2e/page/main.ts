@@ -116,3 +116,60 @@ Object.assign(window, {
     return pages ? { pages: pages.map(({ data: _, ...rest }) => rest) } : { error };
   },
 });
+
+/** A white page the size of an A4 page at 300 dpi, or a page scaled to another resolution. */
+async function picture(source: string | null, scale = 1) {
+  const reference = source ? await createImageBitmap(await blobOf(source)) : null;
+  const [width, height] = reference
+    ? [Math.round(reference.width * scale), Math.round(reference.height * scale)]
+    : [2483, 3512];
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = 'white';
+  context.fillRect(0, 0, width, height);
+  if (reference) {
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(reference, 0, 0, width, height);
+  }
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
+type PageSpec = string | { white: true } | { scaled: string; scale: number };
+
+Object.assign(window, {
+  /** Reads pages with homr-web, loading the models from the test server; answers the result or the error. */
+  async readPiece(
+    specs: PageSpec[],
+    options: { providers?: 'auto' | 'wasm'; swap?: [string, string]; close?: boolean } = {},
+  ) {
+    const files: Blob[] = [];
+    for (const spec of specs)
+      files.push(
+        typeof spec === 'string'
+          ? await blobOf(spec)
+          : 'white' in spec
+            ? await picture(null)
+            : await picture(spec.scaled, spec.scale),
+      );
+    try {
+      const { createReader, MODELS } = await import('homr-web');
+      const byName = Object.fromEntries(MODELS.map((m) => [m.name, m]));
+      const reader = await createReader({
+        providers: options.providers,
+        assets: new URL('/pdfjs/', location.href).href,
+        loadModel: async (model) => {
+          const name = options.swap?.[0] === model.name ? options.swap[1] : model.name;
+          return fetchBytes(`/models/${byName[name].url.split('/').at(-1)}`);
+        },
+      });
+      try {
+        return { result: await reader.read(files) };
+      } finally {
+        if (options.close !== false) reader.close();
+      }
+    } catch (error) {
+      const e = error as { name: string; kind?: string; message: string };
+      return { error: { name: e.name, kind: e.kind, message: e.message } };
+    }
+  },
+});

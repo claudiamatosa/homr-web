@@ -31,7 +31,11 @@ export interface Session {
 }
 
 export async function createSession(bytes: Uint8Array, providers: Provider[] = ['wasm']): Promise<Session> {
-  const session = await runtime().InferenceSession.create(bytes, { executionProviders: providers });
+  const session = await runtime().InferenceSession.create(bytes, {
+    executionProviders: providers,
+    // Only errors: onnxruntime reports where it placed each node as a warning, on the console.
+    logSeverityLevel: 3,
+  });
   return {
     inputNames: session.inputNames,
     outputNames: session.outputNames,

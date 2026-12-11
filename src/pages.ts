@@ -177,3 +177,29 @@ export async function* drawPages(files: Blob[], options: Options): AsyncGenerato
     }
   }
 }
+
+/** How many pages the files have, for progress: PDFs are opened only to count them; a file that can't be opened counts 1. */
+export async function countPages(files: Blob[]): Promise<number> {
+  let total = 0;
+  for (const blob of files) {
+    const kind = kindOf(new Uint8Array(await blob.slice(0, 16).arrayBuffer()));
+    if (kind !== 'pdf') {
+      total++;
+      continue;
+    }
+    const { getDocument } = await loadPdfjs();
+    const task = getDocument({
+      data: new Uint8Array(await blob.arrayBuffer()),
+      ownerDocument: workerDocument() as unknown as Document,
+      useWorkerFetch: true,
+    });
+    try {
+      total += (await task.promise).numPages;
+    } catch {
+      total++;
+    } finally {
+      await task.destroy();
+    }
+  }
+  return total;
+}
