@@ -1,8 +1,10 @@
 /** The library's module worker: OpenCV.js, the models and the reading all live here, off the page's thread. */
 import * as ort from 'onnxruntime-web/webgpu';
+import { ReadError } from './errors.ts';
 import { type Cv, loadCv, setCvLoader } from './homr/cv.ts';
 import { createSession, setOrt } from './homr/onnx.ts';
-import type { FromWorker, ToWorker } from './protocol.ts';
+import { drawPages } from './pages.ts';
+import type { DrawnPageMessage, FromWorker, ToWorker } from './protocol.ts';
 
 interface Scope {
   postMessage(message: FromWorker, transfer?: Transferable[]): void;
@@ -25,8 +27,19 @@ scope.addEventListener('message', async ({ data }) => {
       const session = await createSession(new Uint8Array(data.model), ['wasm']);
       await session.release();
       scope.postMessage({ type: 'smoke', cv: true, session: true });
+    } else if (data.type === 'pages') {
+      const pages: DrawnPageMessage[] = [];
+      for await (const { file, page, image, scaledFrom } of drawPages(data.files, { assets: data.assets }))
+        pages.push({ file, page, width: image.width, height: image.height, scaledFrom, data: image.data });
+      scope.postMessage(
+        { type: 'pages', pages },
+        pages.map((p) => p.data.buffer as ArrayBuffer),
+      );
     }
   } catch (error) {
-    scope.postMessage({ type: 'error', id: null, message: error instanceof Error ? error.message : String(error) });
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof ReadError)
+      scope.postMessage({ type: 'error', id: null, message, kind: error.kind, page: error.page });
+    else scope.postMessage({ type: 'error', id: null, message });
   }
 });

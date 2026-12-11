@@ -4,7 +4,7 @@ const PORT = 4317;
 
 export default defineConfig({
   testDir: 'e2e',
-  timeout: 15 * 60_000,
+  timeout: Number(process.env.TEST_TIMEOUT ?? 15 * 60_000),
   workers: 1,
   reporter: 'list',
   use: { baseURL: `http://127.0.0.1:${PORT}` },

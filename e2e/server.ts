@@ -12,6 +12,8 @@ const ROOT = resolve(import.meta.dirname, '..');
 const FOLDERS: [string, string][] = [
   ['/corpus/', join(ROOT, 'corpus')],
   ['/models/', join(ROOT, '.tmp', 'models-out')],
+  // What a page using homr-web copies from dist/pdfjs: PDF.js's decoders, fonts and colour profiles.
+  ['/pdfjs/', join(ROOT, 'dist', 'pdfjs')],
   ['/', join(ROOT, '.tmp', 'e2e-page')],
 ];
 const TYPES: Record<string, string> = {
@@ -24,6 +26,9 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.onnx': 'application/octet-stream',
+  '.pfb': 'application/octet-stream',
+  '.icc': 'application/octet-stream',
+  '.bcmap': 'application/octet-stream',
   '.musicxml': 'application/xml',
 };
 export const ISOLATION = {
