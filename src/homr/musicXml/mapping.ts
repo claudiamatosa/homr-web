@@ -42,3 +42,9 @@ export const ALTER_TO_ACCIDENTAL: Record<number, string> = {
   [-2]: 'flat-flat',
 };
 export const BAR_STYLES: Record<string, string> = { bolddoublebarline: 'heavy-heavy', doublebarline: 'light-light' };
+
+/** A lookup that fails as a Python dict does when the key is missing, instead of giving undefined. */
+export function at<V>(table: Record<string | number, V>, key: string | number): V {
+  if (!Object.hasOwn(table, key)) throw new Error(`KeyError: ${typeof key === 'string' ? `'${key}'` : key}`);
+  return table[key];
+}

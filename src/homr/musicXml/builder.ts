@@ -14,7 +14,7 @@ import {
   splitSlurAndBeam,
   transposeOctaves,
 } from '../transformer/vocabulary.ts';
-import { ARTICULATIONS, BAR_STYLES, BEAMS, DURATION_NAMES, LIFT_TO_ALTER } from './mapping.ts';
+import { ARTICULATIONS, at, BAR_STYLES, BEAMS, DURATION_NAMES, LIFT_TO_ALTER } from './mapping.ts';
 import * as m from './model.ts';
 import {
   divisionAndMeasureLengths,
@@ -143,7 +143,7 @@ export class PartBuilder {
       else if (kind === 'barline') this.onBarline(group);
       else if (kind === 'volta') this.onVolta(group);
       else if (kind === 'marking') this.onMarking(group);
-      else throw new Error(`KeyError: '${kind}'`);
+      // 'unsupported': homr only logs that the symbol isn't supported yet, such as a PAD or BOS the decoder picked.
     }
     const measures = this.part.measures;
     if (this.measure.hasNotes() || !measures.length) {
@@ -353,18 +353,18 @@ export class PartBuilder {
       const octaves = (this.clefOctaves.get(staff) ?? 0) + (this.shiftOctaves.get(staff) ?? 0);
       const sounding = transposeOctaves(symbol.pitch, octaves);
       note.pitch = new m.Pitch(sounding[0], sounding.slice(1));
-      if (symbol.lift !== nonote && symbol.lift !== empty) note.pitch.alter = LIFT_TO_ALTER[symbol.lift];
+      if (symbol.lift !== nonote && symbol.lift !== empty) note.pitch.alter = at(LIFT_TO_ALTER, symbol.lift);
     }
-    if (note.isGrace) note.type = DURATION_NAMES[duration.kern];
+    if (note.isGrace) note.type = at(DURATION_NAMES, duration.kern);
     else if (duration.fraction.numerator > 0) {
       note.duration = Math.max(
         1,
         Math.trunc((duration.fraction.numerator * this.division) / duration.fraction.denominator),
       );
-      note.type = DURATION_NAMES[duration.kern === 0 ? 1 : duration.kern];
+      note.type = at(DURATION_NAMES, duration.kern === 0 ? 1 : duration.kern);
     } else {
       note.duration = this.beats;
-      note.type = DURATION_NAMES[0];
+      note.type = at(DURATION_NAMES, 0);
     }
     note.dots = duration.dots;
     if (duration.actualNotes !== duration.normalNotes)

@@ -66,3 +66,11 @@ test('writes what no recorded page shows as homr does', () => {
     ).toBe(c.xml);
   }
 });
+
+test('stops on a grace note whose length has no note type, as homr does', () => {
+  // homr raises KeyError: 12 for note_12G; writing <type /> would be invalid MusicXML.
+  const clef = new EncodedSymbol('clef_G2', '_', '_', '_', '_', 'upper');
+  const grace = new EncodedSymbol('note_12G', 'C5', '_', '_', '_', 'upper');
+  const note = new EncodedSymbol('note_4', 'C4', '_', '_', '_', 'upper');
+  expect(() => generateXml({}, [[clef, grace, note]], '')).toThrow('KeyError: 12');
+});

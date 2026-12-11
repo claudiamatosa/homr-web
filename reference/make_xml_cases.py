@@ -32,6 +32,8 @@ cases = {
       n('note_4', 'G3', slur='slurStart'), n('note_4', 'G3', slur='slurStop'), s('barline'), n('note_2.', 'A3'), s('barline')],
       [*clefs, n('note_2.', 'G4', slur='slurStart_slurStop'), s('barline'), n('note_4', 'B4'), n('note_2', 'C5'), s('barline')]],
       {}, [('3', '4'), None]),
+  'unsupported tokens are skipped': ([[*clefs, n('note_4', 'C4'), S('PAD'), n('note_4', 'D4'), S('BOS'), n('note_2', 'E4'),
+      s('barline')]], {}, None),
 }
 out = {}
 for name, (staffs, args, inherited) in cases.items():
