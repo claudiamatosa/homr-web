@@ -9,6 +9,7 @@
     "node": ">=24.18.1"
   },
   "scripts": {
+    "prepare": "node scripts/build.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "biome check --error-on-warnings",
