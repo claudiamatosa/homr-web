@@ -29,7 +29,7 @@ test('the port makes images only through cv.ts, so that every one is counted', (
     (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'cv.ts',
   );
   const offenders = files.filter((f) =>
-    /new cv\(\)\.(Mat|MatVector|PointVector)\b/.test(readFileSync(join('src/homr', f), 'utf8')),
+    /new (cv\(\)\.|\(cv\(\)\.)(Mat|MatVector|PointVector)\b/.test(readFileSync(join('src/homr', f), 'utf8')),
   );
   expect(offenders).toEqual([]);
 });
