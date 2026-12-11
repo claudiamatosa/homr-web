@@ -1,6 +1,7 @@
 // Ported from homr (https://github.com/liebharc/homr), homr/transformer/vocabulary.py, AGPL-3.0 with homr's
 // exception. The vocabularies themselves are exported from homr by reference/export_vocabulary.py.
 import type { Point } from '../boundingBoxes.ts';
+import { Fraction, sumFractions } from '../fraction.ts';
 import { registerClass } from '../model.ts';
 import type { NdArray } from '../ndarray.ts';
 import vocabulary from './vocabulary.json' with { type: 'json' };
@@ -59,7 +60,7 @@ export class EncodedSymbol {
   coordinates: NdArray | Point | null;
   /** The coordinates mapped back to the image given to homr. */
   imageCoordinates: Point | null = null;
-  _duration: unknown = null;
+  _duration: SymbolDuration | null = null;
 
   constructor(
     public rhythm: string,
@@ -151,6 +152,16 @@ export class EncodedSymbol {
     return [stripped, result];
   }
 
+  /** The length of a note or rest, from its **kern duration. */
+  getDuration(): SymbolDuration {
+    // A symbol rebuilt from a recording has homr's cached duration as plain data: worked out again here.
+    if (this._duration instanceof SymbolDuration) return this._duration;
+    if (!this.rhythm.startsWith('note') && !this.rhythm.startsWith('rest'))
+      return new SymbolDuration(Fraction.ZERO, 0, 1, 1, 1);
+    this._duration = kernToSymbolDuration(this.rhythm.split('_')[1]);
+    return this._duration;
+  }
+
   toString(): string {
     return [this.rhythm, this.pitch, this.lift, this.articulation, this.slur, this.position].join(' ');
   }
@@ -165,3 +176,219 @@ export class EncodedSymbol {
   }
 }
 registerClass('EncodedSymbol', EncodedSymbol);
+
+export class SymbolDuration {
+  actualNotes: number;
+  normalNotes: number;
+  fraction: Fraction;
+
+  constructor(
+    public baseDuration: Fraction,
+    public dots: number,
+    actualNotes: number,
+    normalNotes: number,
+    public kern: number,
+  ) {
+    const ratio = new Fraction(actualNotes, normalNotes);
+    this.actualNotes = ratio.numerator;
+    this.normalNotes = ratio.denominator;
+    let duration = baseDuration;
+    let add = duration.div(new Fraction(2));
+    for (let i = 0; i < dots; i++) {
+      duration = duration.add(add);
+      add = add.div(new Fraction(2));
+    }
+    if (this.actualNotes !== this.normalNotes)
+      duration = duration.mul(new Fraction(this.normalNotes, this.actualNotes));
+    this.fraction = duration;
+  }
+}
+
+/** The power of two at or below n; 1 below 1, which gives wrong rhythms but something. */
+export const priorPowerOfTwo = (n: number) => (n < 1 ? 1 : 2 ** Math.floor(Math.log2(n)));
+
+/** A Humdrum **kern duration as a SymbolDuration. */
+export function kernToSymbolDuration(kern: string): SymbolDuration {
+  if (kern.endsWith('m')) return new SymbolDuration(new Fraction(1), 0, 1, 1, 4);
+  const digits = /^\d*/.exec(kern)![0];
+  const base = digits ? Number(digits) : 4;
+  const dots = [...kern.slice(digits.length)].filter((c) => c === '.').length;
+  if (kern.includes('G')) return new SymbolDuration(Fraction.ZERO, dots, 1, 1, base);
+  if (base === 0) return new SymbolDuration(new Fraction(1), dots, 1, 1, base);
+  if ((base & (base - 1)) === 0) return new SymbolDuration(new Fraction(1, base), dots, 1, 1, base);
+  const normal = priorPowerOfTwo(base);
+  return new SymbolDuration(new Fraction(1, normal), dots, base, normal, normal);
+}
+
+/** Python's sorted() of symbols, whose __lt__ is str(self) > str(other): by text, descending, stable. */
+export const sortSymbols = (symbols: EncodedSymbol[]) =>
+  [...symbols].sort((a, b) => {
+    const [x, y] = [a.toString(), b.toString()];
+    return x > y ? -1 : x < y ? 1 : 0;
+  });
+
+const startsWithAny = (text: string, prefixes: string[]) => prefixes.some((p) => text.startsWith(p));
+
+function removeRedundantClefsKeysAndTimeSignatures(chords: EncodedSymbol[][]): EncodedSymbol[][] {
+  let clefUpper = '';
+  let clefLower = '';
+  let key = '';
+  let time = '';
+  return chords.map((chord) => {
+    const result: EncodedSymbol[] = [];
+    for (const symbol of chord) {
+      if (symbol.rhythm.startsWith('clef')) {
+        if (isUpperOrHasNoPosition(symbol.position)) {
+          if (symbol.rhythm !== clefUpper) {
+            clefUpper = symbol.rhythm;
+            result.push(symbol);
+          }
+        } else if (symbol.rhythm !== clefLower) {
+          clefLower = symbol.rhythm;
+          result.push(symbol);
+        }
+      } else if (symbol.rhythm.startsWith('keySignature')) {
+        if (symbol.rhythm !== key) {
+          key = symbol.rhythm;
+          result.push(symbol);
+        }
+      } else if (symbol.rhythm.startsWith('timeSignature')) {
+        if (symbol.rhythm !== time) {
+          time = symbol.rhythm;
+          result.push(symbol);
+        }
+      } else result.push(symbol);
+    }
+    return result;
+  });
+}
+
+function removeDuplicatedPitches(chord: EncodedSymbol[]): EncodedSymbol[] {
+  if (chord.length <= 1 || !startsWithAny(chord[0].rhythm, ['note', 'rest'])) return chord;
+  const byPitch = new Map<string, EncodedSymbol>();
+  const order: string[] = [];
+  for (const symbol of chord) {
+    const key = `${symbol.pitch} ${symbol.position}`;
+    if (byPitch.has(key)) {
+      // As homr: the longer one is stored under the pitch alone, so it is never used.
+      if (symbol.getDuration().fraction.compare(byPitch.get(key)!.getDuration().fraction) > 0)
+        byPitch.set(symbol.pitch, symbol);
+    } else {
+      byPitch.set(key, symbol);
+      order.push(key);
+    }
+  }
+  return order.map((key) => byPitch.get(key)!);
+}
+
+function groupIntoChords(symbols: EncodedSymbol[]): EncodedSymbol[][] {
+  const chords: EncodedSymbol[][] = [];
+  let inChord = false;
+  for (const symbol of symbols) {
+    if (symbol.rhythm === 'chord') inChord = true;
+    else if (inChord && chords.length > 0) {
+      chords[chords.length - 1].push(symbol);
+      inChord = false;
+    } else chords.push([symbol]);
+  }
+  return chords;
+}
+
+function flattenChords(chords: EncodedSymbol[][]): EncodedSymbol[] {
+  const result: EncodedSymbol[] = [];
+  for (const chord of chords) {
+    let inChord = false;
+    for (const symbol of chord) {
+      if (inChord) result.push(new EncodedSymbol('chord'));
+      result.push(symbol);
+      inChord = true;
+    }
+  }
+  return result;
+}
+
+function groupIntoMeasures(chords: EncodedSymbol[][]): EncodedSymbol[][][] {
+  const measures: EncodedSymbol[][][] = [];
+  let current: EncodedSymbol[][] = [];
+  for (const chord of chords) {
+    current.push(chord);
+    if (chord.length > 0 && (chord[0].rhythm.includes('barline') || chord[0].rhythm.includes('repeat'))) {
+      measures.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) measures.push(current);
+  return measures;
+}
+
+function durationOfMeasure(measure: EncodedSymbol[][]): Fraction {
+  return sumFractions(
+    measure.map((chord) => {
+      let duration = Fraction.ZERO;
+      for (const symbol of chord)
+        if (startsWithAny(symbol.rhythm, ['note', 'rest'])) {
+          const fraction = symbol.getDuration().fraction;
+          if (fraction.compare(Fraction.ZERO) > 0 && (fraction.compare(duration) < 0 || duration.equals(Fraction.ZERO)))
+            duration = fraction;
+        }
+      return duration;
+    }),
+  );
+}
+
+function typicalDurationOfMeasures(measures: EncodedSymbol[][][]): Fraction {
+  const durations = measures.map(durationOfMeasure);
+  if (durations.length === 0) return Fraction.ZERO;
+  return [...durations].sort((a, b) => a.compare(b))[Math.floor(durations.length / 2)];
+}
+
+/** The transformer adds too many tuplets: they are removed in measures shorter than the typical one. */
+function fixOverEagerTuplets(chords: EncodedSymbol[][]): EncodedSymbol[][] {
+  const measures = groupIntoMeasures(chords);
+  const typical = typicalDurationOfMeasures(measures);
+  return measures.flatMap((measure) =>
+    durationOfMeasure(measure).compare(typical) < 0
+      ? measure.map((chord) => chord.map((s) => s.removeTuplet()))
+      : measure,
+  );
+}
+
+/** Decided per staff line, as a voice can join single staffs and grand staffs. */
+function onlyKeepLowerStaffIfThereIsAClef(chords: EncodedSymbol[][]): EncodedSymbol[][] {
+  let hasLowerClef = false;
+  let lineStart = 0;
+  return chords.map((chord, i) => {
+    if (chord.some((s) => s.rhythm === 'newline')) {
+      hasLowerClef = false;
+      lineStart = i + 1;
+    }
+    return chord.map((symbol) => {
+      if (hasLowerClef) return symbol;
+      if (i - lineStart < 5 && symbol.rhythm.startsWith('clef') && isLowerPosition(symbol.position)) {
+        hasLowerClef = true;
+        return symbol;
+      }
+      return symbol.toUpperPosition();
+    });
+  });
+}
+
+export function removeDuplicatedSymbols(symbols: EncodedSymbol[], cleanupTuplets = true): EncodedSymbol[] {
+  let chords = groupIntoChords(symbols);
+  if (cleanupTuplets) chords = onlyKeepLowerStaffIfThereIsAClef(fixOverEagerTuplets(chords));
+  return flattenChords(removeRedundantClefsKeysAndTimeSignatures(chords.map(removeDuplicatedPitches)));
+}
+
+export function sortTokenChords(symbols: EncodedSymbol[], keepChordSymbol = false): EncodedSymbol[][] {
+  const chords: EncodedSymbol[][] = [];
+  let inChord = false;
+  for (const symbol of symbols) {
+    if (symbol.rhythm === 'chord') inChord = true;
+    else if (inChord && chords.length > 0) {
+      if (keepChordSymbol) chords[chords.length - 1].push(new EncodedSymbol('chord'));
+      chords[chords.length - 1].push(symbol);
+      inChord = false;
+    } else chords.push([symbol]);
+  }
+  return chords.map(sortSymbols);
+}

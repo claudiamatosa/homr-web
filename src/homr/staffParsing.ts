@@ -6,11 +6,16 @@ import { cv, mat, matVector, withMats } from './cv.ts';
 import type { Image } from './image.ts';
 import { cropImageAndReturnNewTop } from './imageUtils.ts';
 import type { MultiStaff, Staff } from './model.ts';
+import { type NumberReader, readNumbers } from './numberRecognition.ts';
 import { chain, type PointMapping, undoCrop, undoResize } from './pointMapping.ts';
 import { mean, pyInt, pyRound } from './python.ts';
 import { dewarpStaffImage } from './staffDewarping.ts';
-import type { StaffRegions } from './staffRegions.ts';
+import { parseStaffTromr } from './staffParsingTromr.ts';
+import { StaffRegions } from './staffRegions.ts';
 import { layoutOf } from './systemRepair.ts';
+import type { Staff2Score } from './transformer/staff2score.ts';
+import { EncodedSymbol, nonote, removeDuplicatedSymbols } from './transformer/vocabulary.ts';
+import { restoreUnmarkedTriplets } from './tripletRestoration.ts';
 
 /** The transformer's canvas. */
 export const TR_OMR_MAX_HEIGHT = 256;
@@ -199,4 +204,129 @@ export function readingOrder(input: MultiStaff[]): {
       order.push({ staffIndex, voice, staff: row.staffs[parts[staffIndex].indexOf(voice)] });
     }
   return { staffs, parts, order };
+}
+
+/** The models parsing reads staffs with. */
+export interface ParsingModels {
+  staff2score: Staff2Score;
+  numbers: NumberReader;
+}
+
+function symbolCenter(symbol: EncodedSymbol): Point | null {
+  const c = symbol.coordinates;
+  if (c === null || symbol.rhythm.startsWith('chord')) return null;
+  const values = Array.isArray(c) ? c : Array.from(c.data as ArrayLike<number>, Number);
+  if (values.length < 2 || Number.isNaN(values[0]) || Number.isNaN(values[1])) return null;
+  return [values[0], values[1]];
+}
+
+/** Reads one staff: its image, the transformer, the numbers, and where each symbol is in the input image. */
+export async function parseStaffImage(
+  staff: Staff,
+  page: Image,
+  regions: StaffRegions,
+  models: ParsingModels,
+  pageToInputImage: PointMapping = (p) => p,
+): Promise<EncodedSymbol[]> {
+  const prepared = prepareStaffImage(staff, page, regions);
+  let result = await parseStaffTromr(models.staff2score, prepared.staff, prepared.image);
+  result = await readNumbers(prepared.image, result, prepared.staff, models.numbers);
+  for (const symbol of result) {
+    const center = symbolCenter(symbol);
+    if (center !== null) symbol.imageCoordinates = pageToInputImage(prepared.toPage(center));
+  }
+  return result;
+}
+
+const startsWithAny = (text: string, prefixes: readonly string[]) => prefixes.some((p) => text.startsWith(p));
+
+/** The clefs, keys or time signatures (by prefix) before the first note or rest, with the chords joining them. */
+export function leadingSigns(symbols: EncodedSymbol[], prefixes: readonly string[]): EncodedSymbol[] {
+  const result: EncodedSymbol[] = [];
+  for (const symbol of symbols) {
+    if (startsWithAny(symbol.rhythm, ['note', 'rest', 'measureRest']) || symbol.rhythm.includes('barline')) break;
+    if (startsWithAny(symbol.rhythm, prefixes)) {
+      const last = result[result.length - 1];
+      if (last && startsWithAny(last.rhythm, prefixes) && [last, symbol].some((r) => r.rhythm.startsWith('clef')))
+        result.push(new EncodedSymbol('chord'));
+      result.push(symbol);
+    }
+  }
+  return result;
+}
+
+/** Rests for a hidden staff: one per measure of a shown staff, with the same bar lines, clefs, key and time. */
+export function measureRestsLike(
+  symbols: EncodedSymbol[],
+  isGrandstaff: boolean,
+  clefs: EncodedSymbol[] | null = null,
+): EncodedSymbol[] {
+  const positions = isGrandstaff ? ['upper', 'lower'] : ['upper'];
+  const result: EncodedSymbol[] = [...(clefs ?? [])];
+  result.push(...leadingSigns(symbols, ['keySignature', 'timeSignature']).filter((s) => s.rhythm !== 'chord'));
+  let inMeasure = false;
+  for (const symbol of symbols) {
+    if (startsWithAny(symbol.rhythm, ['note', 'rest']) && !inMeasure) {
+      positions.forEach((position, i) => {
+        if (i > 0) result.push(new EncodedSymbol('chord'));
+        result.push(new EncodedSymbol('measureRest', nonote, nonote, nonote, nonote, position));
+      });
+      inMeasure = true;
+    } else if (symbol.rhythm.includes('barline') || symbol.rhythm.includes('repeat')) {
+      result.push(new EncodedSymbol(symbol.rhythm));
+      inMeasure = false;
+    }
+  }
+  return result;
+}
+
+const cleanUpVoice = (symbols: EncodedSymbol[]) => restoreUnmarkedTriplets(removeDuplicatedSymbols(symbols));
+
+/** Joins the staffs' readings into voices, as the second half of parse_staffs. */
+export function assembleVoices(
+  results: Map<string, EncodedSymbol[]>,
+  parts: number[][],
+  layout: boolean[],
+  voices: number,
+): EncodedSymbol[][] {
+  const key = (staffIndex: number, voice: number) => `${staffIndex},${voice}`;
+  const sortedKeys = [...results.keys()]
+    .map((k) => k.split(',').map(Number))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const result: EncodedSymbol[][] = [];
+  for (let voice = 0; voice < voices; voice++) {
+    const forVoice: EncodedSymbol[] = [];
+    for (const [staffIndex, slots] of parts.entries()) {
+      let symbols = results.get(key(staffIndex, voice));
+      const shown = slots.filter((v) => results.has(key(staffIndex, v))).map((v) => results.get(key(staffIndex, v))!);
+      if (!slots.includes(voice) && shown.length > 0) {
+        const first = sortedKeys.find(([, v]) => v === voice);
+        const clefs = first ? leadingSigns(results.get(key(first[0], first[1]))!, ['clef']) : null;
+        symbols = measureRestsLike(shown[0], layout[voice], clefs);
+      }
+      if (symbols === undefined) continue;
+      forVoice.push(...symbols, new EncodedSymbol('newline'));
+    }
+    result.push(cleanUpVoice(forVoice));
+  }
+  return result;
+}
+
+/** Straightens each staff and reads it; returns the symbols of each voice. */
+export async function parseStaffs(
+  input: MultiStaff[],
+  page: Image,
+  models: ParsingModels,
+  pageToInputImage: PointMapping = (p) => p,
+): Promise<EncodedSymbol[][]> {
+  const { staffs, parts, order } = readingOrder(input);
+  const voices = Math.max(...staffs.map((s) => s.staffs.length));
+  const layout = layoutOf(staffs.find((row) => row.staffs.length === voices)!);
+  const regions = new StaffRegions(staffs);
+  const results = new Map<string, EncodedSymbol[]>();
+  for (const { staffIndex, voice, staff } of order) {
+    const result = await parseStaffImage(staff, page, regions, models, pageToInputImage);
+    if (result.length) results.set(`${staffIndex},${voice}`, result);
+  }
+  return assembleVoices(results, parts, layout, voices);
 }
