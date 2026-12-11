@@ -75,7 +75,10 @@ export function loadRecording(piece: string, variant: string, page: number, stag
 export function recordedPages(): { piece: string; variant: string; page: number }[] {
   if (!existsSync(RECORDINGS)) return [];
   const pages = [];
-  for (const piece of readdirSync(RECORDINGS).sort())
+  // Folders starting with _ hold extra cases, such as _pieces.
+  for (const piece of readdirSync(RECORDINGS)
+    .filter((name) => !name.startsWith('_'))
+    .sort())
     for (const variant of readdirSync(join(RECORDINGS, piece)).sort())
       for (const page of readdirSync(join(RECORDINGS, piece, variant)))
         if (/^\d+$/.test(page)) pages.push({ piece, variant, page: Number(page) });
