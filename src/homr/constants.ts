@@ -14,3 +14,6 @@ export const imageNoiseLimit = 50;
 export const staffPositionTolerance = 50;
 export const maxAngleForLinesToBeParallel = 10;
 export const NOTEHEAD_SIZE_RATIO = 1.285714;
+
+/** Divisions of a quarter note, as homr starts its beat count. */
+export const DURATION_OF_QUARTER = 16;

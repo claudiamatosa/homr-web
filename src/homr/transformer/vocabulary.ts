@@ -392,3 +392,27 @@ export function sortTokenChords(symbols: EncodedSymbol[], keepChordSymbol = fals
   }
   return chords.map(sortSymbols);
 }
+
+export const BEAMS = ['beamStart', 'beamContinue', 'beamStop'];
+
+/** Octaves between written and sounding pitch, such as -1 for clef_G2_8vb. */
+export const octavesOfClef = (clef: string) => (clef.endsWith('_8vb') ? -1 : clef.endsWith('_8va') ? 1 : 0);
+
+/** Octaves between written and sounding pitch, such as 1 for octaveShift_8va. */
+export const octavesOfShift = (shift: string) =>
+  shift === 'octaveShift_8va' ? 1 : shift === 'octaveShift_8vb' ? -1 : 0;
+
+/** Moves a pitch like C4 by whole octaves. */
+export function transposeOctaves(pitch: string, octaves: number): string {
+  if (octaves === 0 || pitch.length !== 2 || !/\d/.test(pitch[1])) return pitch;
+  return pitch[0] + String(Number(pitch[1]) + octaves);
+}
+
+/** Splits the value of the slur branch, such as into ["slurStart", "beamStop"]. */
+export function splitSlurAndBeam(value: string): [string, string] {
+  if (value === nonote || value === empty) return [value, empty];
+  const parts = value.split('_');
+  const beams = parts.filter((p) => BEAMS.includes(p));
+  const slurs = parts.filter((p) => !BEAMS.includes(p));
+  return [slurs.join('_') || empty, beams[0] ?? empty];
+}

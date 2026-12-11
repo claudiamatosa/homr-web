@@ -16,6 +16,12 @@ export class Element {
     this.children.push(child);
   }
 
+  remove(child: Element) {
+    const index = this.children.indexOf(child);
+    if (index < 0) throw new Error('Element.remove(x): x not in list');
+    this.children.splice(index, 1);
+  }
+
   get(name: string): string | undefined {
     return this.attrib[name];
   }
@@ -54,6 +60,11 @@ export class Element {
   }
 }
 
+/** The tag of comments, as ElementTree's Comment. */
+export const COMMENT = '!--';
+
+export const comment = (text: string) => Object.assign(new Element(COMMENT), { text });
+
 export function subElement(parent: Element, tag: string, attrib: Record<string, string> = {}): Element {
   const child = new Element(tag, attrib);
   parent.append(child);
@@ -65,6 +76,11 @@ const escapeAttribute = (text: string) =>
   escapeText(text).replace(/"/g, '&quot;').replace(/\r/g, '&#13;').replace(/\n/g, '&#10;').replace(/\t/g, '&#09;');
 
 function write(element: Element, out: string[]) {
+  if (element.tag === COMMENT) {
+    out.push(`<!--${element.text ?? ''}-->`);
+    if (element.tail) out.push(escapeText(element.tail));
+    return;
+  }
   out.push(`<${element.tag}`);
   for (const [name, value] of Object.entries(element.attrib)) out.push(` ${name}="${escapeAttribute(value)}"`);
   if (element.text || element.children.length) {
