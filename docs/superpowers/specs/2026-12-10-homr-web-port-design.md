@@ -63,14 +63,14 @@ homr's `main` at the pinned commit, not release 0.7.1: newer reading models (617
 
 | Model           | homr release file                       | Use                               |
 | --------------- | --------------------------------------- | --------------------------------- |
-| Segmentation    | `segnet_308-…_fp16.zip`                 | finds staff lines, notes, symbols |
+| Segmentation    | `segnet_308-…zip` (fp32)                | finds staff lines, notes, symbols |
 | Encoder         | `encoder_pytorch_model_617-…zip` (fp32) | reads one staff image             |
 | Decoder         | `decoder_pytorch_model_617-…zip` (fp32) | writes the tokens for that staff  |
 | Staff relations | `staff_relations_pdmx2-…zip`            | which staves belong together      |
 | Staff pieces    | `staff_pieces_h1-…zip`                  | joins pieces of one staff         |
 | Numbers         | `numbers_v1.zip`                        | reads tuplet and other numbers    |
 
-The spike measured fp16 segmentation and fp32 encoder and decoder as the fastest mix in Chrome. Check the precision choice for each model again against native homr.
+The spike measured fp16 segmentation and fp32 encoder and decoder as the fastest mix in Chrome. Checked against native homr (10 December): onnxruntime-web computes the fp16 segmentation model in half precision, which overflows and loses most noteheads, while Python's onnxruntime converts it to full precision on the CPU. With the fp32 model both give the same class for every pixel, so homr-web uses fp32 for all three, as homr does without a GPU. Download about 175 MB.
 
 **Upload workflow** (`.github/workflows/upload-models.yml`), started by hand: downloads each release file, stops unless its SHA-256 matches `models.json`, unzips, uploads the ONNX files and a model card to `hyperraccoon/homr-web` on Hugging Face with the `HF_TOKEN` repository secret, and prints the new Hugging Face commit and each file's size and SHA-256 for `models.json`. The model card names the licence (CC BY-SA 4.0), credits the homr contributors with a link to homr, and says the files are unchanged.
 
@@ -97,7 +97,7 @@ One TypeScript module per homr module, same names and the same order of steps, s
 
 ### Proving it matches
 
-**"The same as homr" means the same music**, not the same bytes: the same parts, bars, notes, pitches, rhythms, ties, tuplets and symbols in the MusicXML (the builder's call). The reference is homr at the pinned commit, run in Python with the same model precisions the browser uses (fp16 segmentation), on the same page images the browser draws with PDF.js. Differences then come only from the port. Results on WebGPU and on WebAssembly must both match; if a piece differs on WebGPU, the release waits until the difference is understood.
+**"The same as homr" means the same music**, not the same bytes: the same parts, bars, notes, pitches, rhythms, ties, tuplets and symbols in the MusicXML (the builder's call). The reference is homr at the pinned commit, run in Python with the same model precisions the browser uses (all fp32), on the same page images the browser draws with PDF.js. Differences then come only from the port. Results on WebGPU and on WebAssembly must both match; if a piece differs on WebGPU, the release waits until the difference is understood.
 
 - A test corpus of public-domain pieces, drawn as clean PDFs and as "scans" (`spike/make_samples.py` already does this), covering ties, triplets, accidentals, ledger lines, two voices on one staff, several pages and violin with piano.
 - Real files from the user (10 December): a MuseScore songbook (7 pages), Rieding's Concerto in B minor, Op. 35, scanned (IMSLP 52908, 42 pages, public domain), and two Sibelius exports. The Rieding scan goes in the repository. The others' arrangers and licences are unknown, so they stay in a folder git ignores, and the tests read them only where it exists. Phone photos are still wanted; until some are added, the docs promise only prints, exports and scans.

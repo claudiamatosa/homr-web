@@ -104,10 +104,8 @@ describe('does not call different music the same', () => {
   });
 
   test('a note at another place in the bar', () => {
-    const first =
-      note('G', 4) + note('A', 4) + '<backup><duration>2</duration></backup>' + note('D', 4, '<voice>2</voice>');
-    const later =
-      note('G', 4) + note('A', 4) + '<backup><duration>1</duration></backup>' + note('D', 4, '<voice>2</voice>');
+    const first = `${note('G', 4) + note('A', 4)}<backup><duration>2</duration></backup>${note('D', 4, '<voice>2</voice>')}`;
+    const later = `${note('G', 4) + note('A', 4)}<backup><duration>1</duration></backup>${note('D', 4, '<voice>2</voice>')}`;
     expect(differences(music(first), music(later))).toHaveLength(1);
   });
 
