@@ -30,6 +30,7 @@ const LOW_RESOLUTION = 10;
 
 let providers: Providers = 'auto';
 let assets = '';
+let timings = false;
 const sessions: Partial<Record<ModelName, Session>> = {};
 let models: Models | undefined;
 
@@ -73,9 +74,9 @@ async function read(id: number, files: Blob[]) {
   let xml: Awaited<ReturnType<typeof runHomr>>;
   try {
     xml = await runHomr(images(), models, {
-      onPage: (index, seconds, { staves, staffSpace }) => {
+      onPage: (index, seconds, { staves, staffSpace, stages }) => {
         const { file, page } = drawn[index];
-        pages.push({ file, page, staves, seconds });
+        pages.push({ file, page, staves, seconds, ...(timings ? { stages } : {}) });
         if (staves === 0) warnings.push({ kind: 'empty-page', file, page });
         else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
         scope.postMessage({ type: 'progress', id, step: 'pages', done: index + 1, total });
@@ -100,7 +101,7 @@ scope.addEventListener('message', async ({ data }) => {
   const id = data.type === 'read' ? data.id : null;
   try {
     if (data.type === 'init') {
-      ({ providers, assets } = data);
+      ({ providers, assets, timings } = data);
       // Threads need the page to be cross-origin isolated; without it, onnxruntime-web uses one.
       ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
     } else if (data.type === 'model') {

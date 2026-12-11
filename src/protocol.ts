@@ -1,5 +1,6 @@
 import type { ReadErrorKind } from './errors.ts';
 import type { ModelName } from './homr/models.ts';
+import type { Stage } from './homr/processImage.ts';
 
 /** The messages between the page's half of the library (src/reader.ts) and its worker (src/worker.ts). */
 
@@ -13,6 +14,8 @@ export interface PageResult {
   /** Staffs found; 0 for a page that was skipped. */
   staves: number;
   seconds: number;
+  /** Seconds each stage took, when the reader was made with timings. */
+  stages?: Partial<Record<Stage, number>>;
 }
 
 export type Warning =
@@ -53,7 +56,7 @@ export interface DrawnPageMessage {
 export type ToWorker =
   | SmokeMessage
   | PagesMessage
-  | { type: 'init'; providers: Providers; assets: string }
+  | { type: 'init'; providers: Providers; assets: string; timings: boolean }
   | { type: 'model'; name: ModelName; sha256: string; bytes: ArrayBuffer }
   | { type: 'read'; id: number; files: Blob[] };
 

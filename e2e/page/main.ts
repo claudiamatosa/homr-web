@@ -140,7 +140,7 @@ Object.assign(window, {
   /** Reads pages with homr-web, loading the models from the test server; answers the result or the error. */
   async readPiece(
     specs: PageSpec[],
-    options: { providers?: 'auto' | 'wasm'; swap?: [string, string]; close?: boolean } = {},
+    options: { providers?: 'auto' | 'wasm'; swap?: [string, string]; close?: boolean; timings?: boolean } = {},
   ) {
     const files: Blob[] = [];
     for (const spec of specs)
@@ -156,6 +156,7 @@ Object.assign(window, {
       const byName = Object.fromEntries(MODELS.map((m) => [m.name, m]));
       const reader = await createReader({
         providers: options.providers,
+        timings: options.timings,
         assets: new URL('/pdfjs/', location.href).href,
         loadModel: async (model) => {
           const name = options.swap?.[0] === model.name ? options.swap[1] : model.name;
@@ -163,7 +164,9 @@ Object.assign(window, {
         },
       });
       try {
-        return { result: await reader.read(files) };
+        const started = performance.now();
+        const result = await reader.read(files);
+        return { result, seconds: (performance.now() - started) / 1000 };
       } finally {
         if (options.close !== false) reader.close();
       }

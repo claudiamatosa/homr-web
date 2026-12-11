@@ -24,12 +24,28 @@ export { NoStaffDetectedError };
 
 const shapeOf = (image: Image) => [image.height, image.width, image.channels];
 
+/** The steps of reading a page, for measuring where the time goes. */
+export type Stage = 'prepare' | 'segmentation' | 'staffs' | 'parsing' | 'musicXml';
+/** Ends a stage: the time since the last one ended goes to it. */
+type Timer = (stage: Stage) => void;
+
+function timer(stages: Partial<Record<Stage, number>>): Timer {
+  let last = performance.now();
+  return (stage) => {
+    const now = performance.now();
+    stages[stage] = (now - last) / 1000;
+    last = now;
+  };
+}
+
 /** The segmentation of a page, filtered, and the mapping from its coordinates back to the input image. */
-async function predictionsOf(input: Image, models: Models): Promise<[InputPredictions, PointMapping]> {
+async function predictionsOf(input: Image, models: Models, time: Timer): Promise<[InputPredictions, PointMapping]> {
   const { image: cropped, topLeft } = autocropWithOffset(input);
   const image = resizeImage(cropped);
   const preprocessed = applyClahe(image);
+  time('prepare');
   const result = await extract(preprocessed, models.segmentation, { stepSize: 320 });
+  time('segmentation');
   // homr resizes the page and its CLAHE image to the masks, which have the CLAHE image's size already.
   let predictions = new InputPredictions(
     image,
@@ -52,6 +68,8 @@ export interface PageInfo {
   staves: number;
   /** The median distance between staff lines, in pixels of the page as given; 0 without staffs. */
   staffSpace: number;
+  /** Seconds each stage took. */
+  stages: Partial<Record<Stage, number>>;
 }
 
 /** One page's MusicXML and what was found on it. */
@@ -60,17 +78,23 @@ export async function readPage(
   models: Models,
   inheritedTimes: (TimeSignature | null)[] | null = null,
 ): Promise<{ xml: Element; info: PageInfo }> {
-  const [predictions, toInputImage] = await predictionsOf(image, models);
+  const stages: Partial<Record<Stage, number>> = {};
+  const time = timer(stages);
+  const [predictions, toInputImage] = await predictionsOf(image, models, time);
   let { staffs } = detectSingleStaffs(predictions);
   staffs = await joinPiecesWithModel(predictions, staffs, models.staffPieces);
   const [pairs, crops] = pageInputs(predictions, staffs);
   const multiStaffs = repairSystems(groupStaffs(staffs, pairs, await models.staffRelations.predict(crops)));
+  time('staffs');
   const voices = await parseStaffs(multiStaffs, predictions.preprocessed, models, toInputImage);
+  time('parsing');
   // Staff spaces are measured on the resized page; the mapping back gives the page's own pixels.
   const [x0] = toInputImage([0, 0]);
   const [x1] = toInputImage([1, 0]);
   const staffSpace = median(staffs.map((s) => s.averageUnitSize)) * Math.abs(x1 - x0);
-  return { xml: generateXml({}, voices, '', inheritedTimes), info: { staves: staffs.length, staffSpace } };
+  const xml = generateXml({}, voices, '', inheritedTimes);
+  time('musicXml');
+  return { xml, info: { staves: staffs.length, staffSpace, stages } };
 }
 
 /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
@@ -99,7 +123,7 @@ export async function runHomr(
   let index = 0;
   for await (const image of images) {
     const started = performance.now();
-    let info: PageInfo = { staves: 0, staffSpace: 0 };
+    let info: PageInfo = { staves: 0, staffSpace: 0, stages: {} };
     try {
       const page = await readPage(image, models, times);
       pages.push(page.xml);

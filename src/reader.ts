@@ -20,6 +20,8 @@ export interface ReaderOptions {
   providers?: Providers;
   /** Where homr-web's PDF.js assets (dist/pdfjs) are served, ending in a slash. */
   assets?: string | URL;
+  /** Adds the seconds each stage of each page took to the results, for measuring. */
+  timings?: boolean;
 }
 
 export interface Reader {
@@ -93,13 +95,13 @@ export async function createReader(
   options: ReaderOptions,
   startWorker: () => WorkerLike = defaultWorker,
 ): Promise<Reader> {
-  const { loadModel, onProgress, providers = 'auto' } = options;
+  const { loadModel, onProgress, providers = 'auto', timings = false } = options;
   const assets = String(options.assets ?? new URL('./pdfjs/', import.meta.url));
 
   const start = async (): Promise<Session> => {
     const session = new Session(startWorker());
     try {
-      session.worker.postMessage({ type: 'init', providers, assets });
+      session.worker.postMessage({ type: 'init', providers, assets, timings });
       for (const [index, model] of MODELS.entries()) {
         const bytes = ownBuffer(await loadModel(model));
         await session.exchange<void>(
