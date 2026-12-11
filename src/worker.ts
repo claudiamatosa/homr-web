@@ -6,7 +6,7 @@ import { MODEL_NAMES, type ModelName, type Models, modelsFromSessions } from './
 import { createSession, type Provider, type Session, setOrt } from './homr/onnx.ts';
 import { NoStaffDetectedError, runHomr } from './homr/processImage.ts';
 import { serialize } from './homr/xml.ts';
-import { countPages, drawPages } from './pages.ts';
+import { countPages, drawPages, LIMITS } from './pages.ts';
 import type { DrawnPageMessage, FromWorker, PageResult, Providers, ToWorker, Warning } from './protocol.ts';
 
 interface Scope {
@@ -21,7 +21,8 @@ ort.env.logLevel = 'error';
 setCvLoader(async () => {
   // dist/opencv.js is OpenCV.js wrapped as an ES module by scripts/build.ts. Bundlers copy it as an asset from this
   // new URL(), instead of converting its CommonJS export, a promise, into an object that only looks like one.
-  const { load } = await import(/* @vite-ignore */ new URL('./opencv.js', import.meta.url).href);
+  const url = new URL('./opencv.js', import.meta.url).href;
+  const { load } = await import(/* webpackIgnore: true */ /* @vite-ignore */ url);
   return (load as () => Promise<{ cv: Cv }>)();
 });
 
@@ -59,7 +60,12 @@ async function loadModel(name: ModelName, sha256: string, bytes: ArrayBuffer) {
 async function read(id: number, files: Blob[]) {
   if (!models) throw new ReadError('model', 'The models are not loaded');
   await loadCv();
+  // The limits come first: counting the pages of a PDF reads all of it.
+  if (files.length > LIMITS.pages) throw new ReadError('too-large', `More than ${LIMITS.pages} pages`);
+  for (const [index, blob] of files.entries())
+    if (blob.size > LIMITS.fileBytes) throw new ReadError('too-large', `File ${index + 1} is larger than 200 MB`);
   const total = await countPages(files);
+  if (total > LIMITS.pages) throw new ReadError('too-large', `More than ${LIMITS.pages} pages`);
   const drawn: { file: number; page: number }[] = [];
   const pages: PageResult[] = [];
   const warnings: Warning[] = [];

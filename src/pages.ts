@@ -30,7 +30,7 @@ export interface DrawnPage {
 }
 
 interface Options {
-  /** The URL of homr-web's PDF.js assets, ending in a slash. */
+  /** The URL of the PDF.js assets of homr-web, ending in a slash. */
   assets: string;
   signal?: AbortSignal;
 }
@@ -52,11 +52,11 @@ function canvasOf(width: number, height: number) {
   return { canvas, context, pixels: () => bgr(context.getImageData(0, 0, width, height)) };
 }
 
-/** What PDF.js asks of a document, in a worker, which has none: canvases and the worker's own fonts. */
+/** What PDF.js needs from a document, in a worker, where there is none: canvases, and the fonts of the worker. */
 const workerDocument = () => ({
   fonts: (self as unknown as { fonts: FontFaceSet }).fonts,
   createElement: (name: string) => {
-    if (name !== 'canvas') throw new Error(`PDF.js asked for a <${name}>`);
+    if (name !== 'canvas') throw new Error(`No <${name}> in a worker, for PDF.js`);
     return new OffscreenCanvas(1, 1);
   },
 });

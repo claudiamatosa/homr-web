@@ -8,7 +8,7 @@ const fetchBytes = async (url: string) => {
 };
 
 Object.assign(window, {
-  /** Loads OpenCV.js and makes a session in the worker, answering what it managed. */
+  /** Loads OpenCV.js and makes a session in the worker; the answer lists what worked. */
   async smoke() {
     const worker = startWorker();
     const model = await fetchBytes('/models/numbers_v1.onnx');
@@ -174,5 +174,37 @@ Object.assign(window, {
       const e = error as { name: string; kind?: string; message: string };
       return { error: { name: e.name, kind: e.kind, message: e.message } };
     }
+  },
+});
+
+/** One reader kept across calls, so tests can read several times with it. */
+let kept: Awaited<ReturnType<typeof import('@claudiamatosa/homr-web').createReader>> | undefined;
+
+Object.assign(window, {
+  async openReader() {
+    const { createReader, MODELS } = await import('@claudiamatosa/homr-web');
+    const byName = Object.fromEntries(MODELS.map((m) => [m.name, m]));
+    kept = await createReader({
+      assets: new URL('/pdfjs/', location.href).href,
+      loadModel: async (model) => fetchBytes(`/models/${byName[model.name].url.split('/').at(-1)}`),
+    });
+  },
+  /** Reads with the kept reader; stops after stopAfter milliseconds when given. Files of 'big' are 201 MB of zeros. */
+  async readWith(specs: (string | 'big')[], { stopAfter }: { stopAfter?: number } = {}) {
+    const files: Blob[] = [];
+    for (const spec of specs)
+      files.push(spec === 'big' ? new Blob([new Uint8Array(201 * 1024 ** 2)]) : await blobOf(spec));
+    const controller = new AbortController();
+    if (stopAfter !== undefined) setTimeout(() => controller.abort(), stopAfter);
+    try {
+      const result = await kept!.read(files, { signal: controller.signal });
+      return { result: { pages: result.pages.length, warnings: result.warnings } };
+    } catch (error) {
+      const e = error as { name: string; kind?: string; page?: number };
+      return { error: { name: e.name, kind: e.kind, page: e.page } };
+    }
+  },
+  closeReader() {
+    kept?.close();
   },
 });

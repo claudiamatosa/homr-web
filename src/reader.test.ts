@@ -31,8 +31,9 @@ class FakeWorker implements WorkerLike {
   answer(message: FromWorker) {
     for (const l of this.listeners.message) l({ data: message } as MessageEvent<FromWorker>);
   }
-  crash() {
-    for (const l of this.listeners.error) l({ message: '' } as ErrorEvent);
+  /** A worker stopping mid-way has a message; one whose script never ran has none. */
+  crash(message = 'Out of memory') {
+    for (const l of this.listeners.error) l({ message } as ErrorEvent);
   }
 }
 
@@ -66,7 +67,7 @@ test('loads the models in order, one at a time', async () => {
   expect(progress.at(-1)).toEqual({ step: 'models', done: MODELS.length, total: MODELS.length });
 });
 
-test('rejects with kind model when the worker says the fingerprint differs, and ends the worker', async () => {
+test('rejects with kind model when the fingerprint differs, and ends the worker', async () => {
   const worker = () => {
     const w = new FakeWorker();
     w.modelAnswer = () => ({ type: 'error', id: null, kind: 'model', message: 'Not the expected model' });
@@ -128,4 +129,81 @@ test('passes on progress and typed errors from a read', async () => {
   FakeWorker.all[0].answer({ type: 'error', id, kind: 'no-music', message: 'No staffs found on any page' });
   await expect(reading).rejects.toMatchObject({ kind: 'no-music' });
   expect(progress.at(-1)).toEqual({ step: 'pages', done: 1, total: 2 });
+});
+
+test('ends a read when the reader is closed during it', async () => {
+  const { reader } = start();
+  const r = await reader;
+  const reading = r.read(new Blob(['x']));
+  await vi.waitFor(() => expect(lastRead(FakeWorker.all[0])).toBeDefined());
+  r.close();
+  await expect(reading).rejects.toThrow('The reader is closed');
+});
+
+test('stops a read whose models are loading again after an earlier stop', async () => {
+  FakeWorker.all = [];
+  let pause: (() => void) | undefined;
+  let reloading = false;
+  const reader = await createReader(
+    {
+      loadModel: async () => {
+        if (reloading) await new Promise<void>((done) => (pause = done));
+        return bytes();
+      },
+    },
+    () => new FakeWorker(),
+  );
+  const first = new AbortController();
+  const one = reader.read(new Blob(['x']), { signal: first.signal });
+  first.abort();
+  await expect(one).rejects.toMatchObject({ name: 'AbortError' });
+  reloading = true;
+  const second = new AbortController();
+  const two = reader.read(new Blob(['y']), { signal: second.signal });
+  await vi.waitFor(() => expect(pause).toBeDefined());
+  second.abort();
+  pause!();
+  await expect(two).rejects.toMatchObject({ name: 'AbortError' });
+  expect(FakeWorker.all[1].terminated).toBe(true);
+  expect(FakeWorker.all[1].sent.some((m) => m.type === 'read')).toBe(false);
+});
+
+test('ends a worker that was loading models when the reader was closed', async () => {
+  FakeWorker.all = [];
+  let pause: (() => void) | undefined;
+  let reloading = false;
+  const reader = await createReader(
+    {
+      loadModel: async () => {
+        if (reloading) await new Promise<void>((done) => (pause = done));
+        return bytes();
+      },
+    },
+    () => new FakeWorker(),
+  );
+  const first = new AbortController();
+  const one = reader.read(new Blob(['x']), { signal: first.signal });
+  first.abort();
+  await expect(one).rejects.toMatchObject({ name: 'AbortError' });
+  reloading = true;
+  const two = reader.read(new Blob(['y']));
+  await vi.waitFor(() => expect(pause).toBeDefined());
+  reader.close();
+  pause!();
+  await expect(two).rejects.toThrow('The reader is closed');
+  expect(FakeWorker.all[1].terminated).toBe(true);
+  expect(FakeWorker.all[1].sent.some((m) => m.type === 'read')).toBe(false);
+});
+
+test('fails at once when the worker can’t start, instead of waiting', async () => {
+  const worker = () => {
+    const w = new FakeWorker();
+    // A worker script that can't be loaded: an error event, and no answers.
+    w.modelAnswer = () => ({ type: 'loaded', name: 'never' as never });
+    queueMicrotask(() => w.crash(''));
+    return w;
+  };
+  const { reader } = start(worker);
+  await expect(reader).rejects.toBeInstanceOf(ReadError);
+  expect(FakeWorker.all[0].terminated).toBe(true);
 });

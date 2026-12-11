@@ -8,6 +8,17 @@ rmSync(join(ROOT, 'dist'), { recursive: true, force: true });
 execFileSync(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', join(ROOT, 'tsconfig.build.json')], {
   stdio: 'inherit',
 });
+// tsc wraps the worker's import of OpenCV.js in a helper, which hides webpack's hint inside it; the hint goes back in
+// front, where webpack reads it, so webpack leaves the import to the browser.
+const worker = join(ROOT, 'dist', 'worker.js');
+const wrapped = 'import(__rewriteRelativeImportExtension(/* webpackIgnore: true */ /* @vite-ignore */ url))';
+const source = readFileSync(worker, 'utf8');
+if (!source.includes(wrapped))
+  throw new Error('dist/worker.js: the import of OpenCV.js is not as scripts/build.ts expects');
+writeFileSync(
+  worker,
+  source.replace(wrapped, 'import(/* webpackIgnore: true */ /* @vite-ignore */ __rewriteRelativeImportExtension(url))'),
+);
 for (const folder of ['wasm', 'cmaps', 'standard_fonts', 'iccs'])
   cpSync(join(ROOT, 'node_modules', 'pdfjs-dist', folder), join(ROOT, 'dist', 'pdfjs', folder), { recursive: true });
 

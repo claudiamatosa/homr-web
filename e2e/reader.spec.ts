@@ -62,3 +62,31 @@ test('ends the worker on close', async ({ page }) => {
   await read(page, [pngs[0]]);
   await expect.poll(() => page.workers().length).toBe(0);
 });
+
+const keptCall = (page: Page, name: string, ...args: unknown[]) =>
+  page.evaluate(
+    ([n, a]) =>
+      (window as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>)[n as string](...(a as unknown[])),
+    [name, args] as const,
+  );
+
+test('refuses an unreadable file, then reads the next one with the same reader', async ({ page }) => {
+  await keptCall(page, 'openReader');
+  expect(await keptCall(page, 'readWith', ['/corpus/fixtures/locked.pdf'])).toEqual({
+    error: { name: 'ReadError', kind: 'unreadable', page: 1 },
+  });
+  expect(await keptCall(page, 'readWith', [pngs[0]])).toMatchObject({ result: { pages: 1 } });
+  expect(await keptCall(page, 'readWith', ['big'])).toMatchObject({ error: { name: 'ReadError', kind: 'too-large' } });
+  await keptCall(page, 'closeReader');
+});
+
+test('stops a read at once, then reads again', async ({ page }) => {
+  await keptCall(page, 'openReader');
+  expect(await keptCall(page, 'readWith', ['/corpus/pieces/two-pages/score.pdf'], { stopAfter: 1500 })).toMatchObject({
+    error: { name: 'AbortError' },
+  });
+  await expect.poll(() => page.workers().length).toBe(0);
+  expect(await keptCall(page, 'readWith', [pngs[0]])).toMatchObject({ result: { pages: 1 } });
+  await keptCall(page, 'closeReader');
+  await expect.poll(() => page.workers().length).toBe(0);
+});

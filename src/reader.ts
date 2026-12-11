@@ -18,7 +18,7 @@ export interface ReaderOptions {
   onProgress?(progress: Progress): void;
   /** 'auto' uses WebGPU for segmentation and the encoder where there is a graphics card; 'wasm' never does. */
   providers?: Providers;
-  /** Where homr-web's PDF.js assets (dist/pdfjs) are served, ending in a slash. */
+  /** Where the PDF.js assets of homr-web (dist/pdfjs) are served, ending in a slash. */
   assets?: string | URL;
   /** Adds the seconds each stage of each page took to the results, for measuring. */
   timings?: boolean;
@@ -51,18 +51,27 @@ const asError = (data: Extract<FromWorker, { type: 'error' }>) =>
 /** A worker with the models in it, and the exchange of messages going on with it, if any. */
 class Session {
   private current?: { onMessage(data: FromWorker): void; reject(error: Error): void };
+  /** Once set, the worker is of no more use: every exchange fails with this at once. */
+  private failure?: Error;
 
   constructor(readonly worker: WorkerLike) {
     worker.addEventListener('message', ({ data }) => this.current?.onMessage(data));
-    // The worker dies without a message when the tab runs out of memory.
     worker.addEventListener('error', (event) => {
       event.preventDefault?.();
-      this.fail(new ReadError('memory', event.message || 'The reading stopped, likely for lack of memory'));
+      // An error with a message is the worker stopping mid-way, most often for lack of memory on a phone. Without
+      // one, the worker's script never ran: blocked, missing or bundled wrongly.
+      this.fail(
+        event.message
+          ? new ReadError('memory', `The reading stopped: ${event.message}`)
+          : new ReadError('model', 'The worker of homr-web could not start'),
+      );
     });
   }
 
-  /** Ends the exchange going on, if any, with an error. */
+  /** Ends the exchange going on, if any, and every later one, with an error; and ends the worker. */
   fail(error: Error) {
+    this.failure ??= error;
+    this.worker.terminate();
     const current = this.current;
     this.current = undefined;
     current?.reject(error);
@@ -73,6 +82,7 @@ class Session {
     send: () => void,
     handle: (data: FromWorker, done: (value: T) => void, fail: (error: Error) => void) => void,
   ): Promise<T> {
+    if (this.failure) return Promise.reject(this.failure);
     return new Promise<T>((resolve, reject) => {
       const end = () => {
         this.current = undefined;
@@ -91,21 +101,32 @@ class Session {
   }
 }
 
+const CLOSED = 'The reader is closed';
+
 export async function createReader(
   options: ReaderOptions,
   startWorker: () => WorkerLike = defaultWorker,
 ): Promise<Reader> {
   const { loadModel, onProgress, providers = 'auto', timings = false } = options;
-  const assets = String(options.assets ?? new URL('./pdfjs/', import.meta.url));
+  // Kept apart from new URL(): bundlers would take a folder there for a file to bundle.
+  const here = import.meta.url;
+  const assets = String(options.assets ?? new URL('./pdfjs/', here));
+  let closed = false;
+  /** The session in use, or being started. */
+  let session: Session | undefined;
 
-  const start = async (): Promise<Session> => {
-    const session = new Session(startWorker());
+  /** A new worker with the models in it. A stop or close while it starts ends it. */
+  const start = async (signal?: AbortSignal): Promise<Session> => {
+    const starting = new Session(startWorker());
+    session = starting;
+    const stop = () => starting.fail(signal?.reason ?? new DOMException('The read was stopped', 'AbortError'));
+    signal?.addEventListener('abort', stop, { once: true });
     try {
-      session.worker.postMessage({ type: 'init', providers, assets, timings });
+      starting.worker.postMessage({ type: 'init', providers, assets, timings });
       for (const [index, model] of MODELS.entries()) {
         const bytes = ownBuffer(await loadModel(model));
-        await session.exchange<void>(
-          () => session.worker.postMessage({ type: 'model', name: model.name, sha256: model.sha256, bytes }, [bytes]),
+        await starting.exchange<void>(
+          () => starting.worker.postMessage({ type: 'model', name: model.name, sha256: model.sha256, bytes }, [bytes]),
           (data, done, fail) => {
             if (data.type === 'loaded' && data.name === model.name) done();
             else if (data.type === 'error') fail(asError(data));
@@ -113,35 +134,34 @@ export async function createReader(
         );
         onProgress?.({ step: 'models', done: index + 1, total: MODELS.length });
       }
-      return session;
+      return starting;
     } catch (error) {
-      session.worker.terminate();
-      throw error instanceof ReadError ? error : new ReadError('model', (error as Error).message);
+      starting.fail(error as Error);
+      if (session === starting) session = undefined;
+      if (closed) throw new Error(CLOSED);
+      if ((error as Error).name === 'AbortError' || error instanceof ReadError) throw error;
+      throw new ReadError('model', (error as Error).message);
+    } finally {
+      signal?.removeEventListener('abort', stop);
     }
   };
 
-  let session: Session | undefined = await start();
-  let closed = false;
+  await start();
   let running = false;
   let nextId = 1;
 
   return {
     async read(pages, { signal } = {}) {
-      if (closed) throw new Error('The reader is closed');
+      if (closed) throw new Error(CLOSED);
       if (running) throw new Error('A read is already running');
       running = true;
       try {
         signal?.throwIfAborted();
-        session ??= await start();
-        const current = session;
+        const current = session ?? (await start(signal));
         const id = nextId++;
         const files = Array.isArray(pages) ? pages : [pages];
-        const stop = () => {
-          // Ending the worker is the only way to stop the models mid-step; the next read starts a new one.
-          current.worker.terminate();
-          if (session === current) session = undefined;
-          current.fail(new DOMException('The read was stopped', 'AbortError'));
-        };
+        // Ending the worker is the only way to stop the models mid-step; the next read starts a new one.
+        const stop = () => current.fail(signal?.reason ?? new DOMException('The read was stopped', 'AbortError'));
         signal?.addEventListener('abort', stop, { once: true });
         try {
           return await current.exchange<ReadResult>(
@@ -154,12 +174,11 @@ export async function createReader(
             },
           );
         } catch (error) {
-          // A worker that ran out of memory is no use for the next read.
-          if (error instanceof ReadError && error.kind === 'memory') {
-            current.worker.terminate();
-            if (session === current) session = undefined;
-          }
-          throw error;
+          // A stopped, closed or crashed worker is no use for the next read.
+          if (error instanceof ReadError && error.kind === 'memory') current.fail(error);
+          if (session === current && (signal?.aborted || (error instanceof ReadError && error.kind === 'memory')))
+            session = undefined;
+          throw closed ? new Error(CLOSED) : error;
         } finally {
           signal?.removeEventListener('abort', stop);
         }
@@ -169,7 +188,7 @@ export async function createReader(
     },
     close() {
       closed = true;
-      session?.worker.terminate();
+      session?.fail(new Error(CLOSED));
       session = undefined;
     },
   };

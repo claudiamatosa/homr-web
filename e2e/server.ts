@@ -40,7 +40,7 @@ export const ISOLATION = {
 export const PAGE_POLICY =
   "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 /**
- * The worker's policy, which comes from its own script's response: OpenCV.js and onnxruntime-web build functions
+ * The policy of the worker, which comes from the response that delivers its script: OpenCV.js and onnxruntime-web build functions
  * from strings (Emscripten's embind), so the worker alone may use eval. It can still reach only this site.
  */
 export const WORKER_POLICY =

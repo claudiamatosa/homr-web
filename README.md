@@ -4,7 +4,7 @@ Reads sheet music from PDFs and images in a web browser, and turns it into Music
 
 This is a browser port of [homr](https://github.com/liebharc/homr) by Christian Liebhardt and the homr contributors. All the music recognition comes from homr. This port only changes how it runs.
 
-It reads the same music as homr on its test pieces, in Chrome, Firefox and Safari. It is not published on npm yet.
+It reads the same music as homr on all its test pieces in Chrome, and on three of them in Firefox and in WebKit, the engine of Safari. It is not published on npm yet.
 
 ## Use
 
@@ -16,7 +16,7 @@ npm install @claudiamatosa/homr-web
 import { createReader, MODELS, ReadError } from '@claudiamatosa/homr-web';
 
 // The library downloads nothing: the page fetches the models, and may keep them in a cache.
-// MODELS gives each one's address at a fixed Hugging Face commit, its size and its SHA-256.
+// MODELS lists the address of each model at a fixed Hugging Face commit, with its size and SHA-256.
 const reader = await createReader({
   loadModel: async (model) => (await fetch(model.url)).arrayBuffer(),
   onProgress: ({ step, done, total }) => console.log(step, done, total),
@@ -32,7 +32,7 @@ try {
 }
 ```
 
-- **Models:** about 175 MB in all. Each one's SHA-256 is checked: a stale cache or a proxy's error page fails at once with `kind: 'model'`.
+- **Models:** about 175 MB in all. The SHA-256 of each model is checked: a stale cache or a proxy's error page fails at once with `kind: 'model'`.
 - **Warnings:** `empty-page` (no staff found; the page is skipped), `low-resolution` (staff lines under 10 pixels apart, about 150 dpi or less), and `scaled-down` (a page or picture over 4800 pixels on its long side is drawn smaller).
 - **Limits:** at most 200 MB a file and 200 pages a read. A picture over 100 megapixels fails with `too-large`.
 - **Stopping:** aborting the `signal` ends the worker at once; the next `read` starts a new one and calls `loadModel` again.
@@ -40,7 +40,7 @@ try {
 
 ### What the page needs to serve
 
-- **The worker and its files:** bundlers such as Vite and webpack copy them from the `new URL(..., import.meta.url)` references in the library: the worker, OpenCV.js and onnxruntime's WebAssembly file.
+- **The worker and its files:** Vite (tested) copies them from the `new URL(..., import.meta.url)` references in the library: the worker, OpenCV.js and the WebAssembly file of onnxruntime. Other bundlers that follow these references should work too, but are not tested.
 - **PDF.js's assets:** copy `node_modules/homr-web/dist/pdfjs/` to the site, and pass its address as `assets` (it ends in a slash). Scans need its WebAssembly decoders; some PDFs need its fonts.
 - **Threads (optional, faster):** serve the page with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them, WebAssembly runs on one thread.
 - **Security policy:** the page itself can keep a strict policy with no `unsafe-eval`. The worker needs `'unsafe-eval'` and `'wasm-unsafe-eval'`, because OpenCV.js and onnxruntime-web build functions from text. Where the site can send headers, give the worker's files a policy of their own that allows those and `connect-src 'self'`. PDF.js, which reads the files, never builds code from text, and a test checks that.
@@ -57,7 +57,7 @@ try {
 
 ### If an app uses this library
 
-The homr app permission asks every app that uses it to show this line, for example on an About or credits screen:
+Under the homr app permission, every app that uses it shows this line, for example on an About or credits screen:
 
 > Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0
 

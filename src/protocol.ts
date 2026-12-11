@@ -39,7 +39,7 @@ export interface SmokeMessage {
 export interface PagesMessage {
   type: 'pages';
   files: Blob[];
-  /** The URL of homr-web's PDF.js assets (dist/pdfjs). */
+  /** The URL of the PDF.js assets of homr-web (dist/pdfjs). */
   assets: string;
 }
 

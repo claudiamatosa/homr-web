@@ -4,7 +4,7 @@ import type * as Ort from 'onnxruntime-web';
 let ort: typeof Ort | undefined;
 
 /**
- * Says which onnxruntime-web build to use: the plain one in Node's tests, the WebGPU one in the worker. Its WebGPU
+ * Sets the onnxruntime-web build in use: the plain one in Node's tests, the WebGPU one in the worker. Its WebGPU
  * build fetches its WebAssembly file by URL, which Node can't.
  */
 export function setOrt(module: typeof Ort) {
