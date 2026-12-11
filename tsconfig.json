@@ -13,7 +13,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["node"],
-    "paths": { "homr-web": ["./src/index.ts"] }
+    "paths": { "@claudiamatosa/homr-web": ["./src/index.ts"] }
   },
   "include": ["scripts", "corpus", "test", "src", "e2e", "playwright.config.ts"]
 }

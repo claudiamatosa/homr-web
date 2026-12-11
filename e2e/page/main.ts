@@ -1,5 +1,5 @@
 /** The test page: the browser tests call the functions it puts on window. */
-import { type FromWorker, startWorker } from 'homr-web';
+import { type FromWorker, startWorker } from '@claudiamatosa/homr-web';
 
 const fetchBytes = async (url: string) => {
   const response = await fetch(url);
@@ -152,7 +152,7 @@ Object.assign(window, {
             : await picture(spec.scaled, spec.scale),
       );
     try {
-      const { createReader, MODELS } = await import('homr-web');
+      const { createReader, MODELS } = await import('@claudiamatosa/homr-web');
       const byName = Object.fromEntries(MODELS.map((m) => [m.name, m]));
       const reader = await createReader({
         providers: options.providers,

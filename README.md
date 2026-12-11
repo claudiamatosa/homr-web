@@ -9,11 +9,11 @@ It reads the same music as homr on its test pieces, in Chrome, Firefox and Safar
 ## Use
 
 ```sh
-npm install homr-web
+npm install @claudiamatosa/homr-web
 ```
 
 ```ts
-import { createReader, MODELS, ReadError } from 'homr-web';
+import { createReader, MODELS, ReadError } from '@claudiamatosa/homr-web';
 
 // The library downloads nothing: the page fetches the models, and may keep them in a cache.
 // MODELS gives each one's address at a fixed Hugging Face commit, its size and its SHA-256.
@@ -44,6 +44,10 @@ try {
 - **PDF.js's assets:** copy `node_modules/homr-web/dist/pdfjs/` to the site, and pass its address as `assets` (it ends in a slash). Scans need its WebAssembly decoders; some PDFs need its fonts.
 - **Threads (optional, faster):** serve the page with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them, WebAssembly runs on one thread.
 - **Security policy:** the page itself can keep a strict policy with no `unsafe-eval`. The worker needs `'unsafe-eval'` and `'wasm-unsafe-eval'`, because OpenCV.js and onnxruntime-web build functions from text. Where the site can send headers, give the worker's files a policy of their own that allows those and `connect-src 'self'`. PDF.js, which reads the files, never builds code from text, and a test checks that.
+
+## Related
+
+[homr-web by jymen](https://github.com/jymen/homr-web), published on npm as `homr-web`, is another browser port of homr, of release 0.7.0. It reads one page image at a time, and also reads chord symbols, titles and tablature. This port follows homr's newer main branch (newer reading models, staff relations and number reading), reads multi-page PDFs as one piece, and is checked against homr step by step.
 
 ## Licences
 
