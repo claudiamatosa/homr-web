@@ -37,8 +37,35 @@ export function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** NumPy's mean. */
-export const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+/** NumPy's sum of float64 values: pairwise, in blocks of eight, as numpy's pairwise_sum adds them. */
+export function npSum(values: ArrayLike<number>, from = 0, n = values.length - from): number {
+  if (n < 8) {
+    let result = 0;
+    for (let i = from; i < from + n; i++) result += values[i];
+    return result;
+  }
+  if (n <= 128) {
+    const r = [0, 1, 2, 3, 4, 5, 6, 7].map((j) => values[from + j]);
+    let i = 8;
+    for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += values[from + i + j];
+    let result = r[0] + r[1] + (r[2] + r[3]) + (r[4] + r[5] + (r[6] + r[7]));
+    for (; i < n; i++) result += values[from + i];
+    return result;
+  }
+  let half = Math.floor(n / 2);
+  half -= half % 8;
+  return npSum(values, from, half) + npSum(values, from + half, n - half);
+}
+
+/** NumPy's mean: its pairwise sum, divided by the count. */
+export const mean = (values: ArrayLike<number>) => npSum(values) / values.length;
+
+/** NumPy's std: the square root of the mean squared distance from the mean, each sum pairwise. */
+export function std(values: ArrayLike<number>): number {
+  const m = mean(values);
+  const squares = Array.from(values, (v) => (v - m) * (v - m));
+  return Math.sqrt(npSum(squares) / values.length);
+}
 
 /** The indices that sort the values, keeping equal values in their order. */
 export const stableArgsort = (values: readonly number[]) =>
