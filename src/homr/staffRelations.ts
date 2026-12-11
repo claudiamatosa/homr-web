@@ -169,7 +169,7 @@ export function verticalPairs(staffs: Staff[]): [number, number][] {
 
 const stack = (crops: Float32Array[], height: number, width: number): NdArray => {
   const data = new Float32Array(crops.length * CHANNELS * height * width);
-  crops.forEach((c, i) => data.set(c, i * c.length));
+  for (const [i, c] of crops.entries()) data.set(c, i * c.length);
   return { shape: [crops.length, CHANNELS, height, width], dtype: 'float32', data };
 };
 
