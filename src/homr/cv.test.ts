@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, expect, test } from 'vitest';
-import { cv, liveCount, loadCv, mat, withMats } from './cv.ts';
+import { cv, heapBytes, liveCount, loadCv, mat, withMats } from './cv.ts';
 
 beforeAll(loadCv);
 
@@ -32,4 +32,10 @@ test('the port makes images only through cv.ts, so that every one is counted', (
     /new (cv\(\)\.|\(cv\(\)\.)(Mat|MatVector|PointVector)\b/.test(readFileSync(join('src/homr', f), 'utf8')),
   );
   expect(offenders).toEqual([]);
+});
+
+test('reads the size of the OpenCV.js memory', async () => {
+  await loadCv();
+  expect(heapBytes()).toBeGreaterThan(1 << 20);
+  expect(liveCount()).toBe(0);
 });

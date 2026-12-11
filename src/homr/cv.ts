@@ -78,3 +78,8 @@ export function withMats<T>(run: (keep: <M extends Deletable>(object: M) => M) =
     for (const object of kept) if (!object.isDeleted()) object.delete();
   }
 }
+
+/** The size of OpenCV.js's WebAssembly memory, which only grows: read through a Mat's view onto it. */
+export function heapBytes(): number {
+  return withMats((keep) => (keep(mat(1, 1, cv().CV_8UC1)).data as Uint8Array).buffer.byteLength);
+}
