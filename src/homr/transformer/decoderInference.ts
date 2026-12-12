@@ -1,6 +1,6 @@
 // Ported from homr (https://github.com/liebharc/homr), homr/transformer/decoder_inference.py, AGPL-3.0 with homr's
 // exception. Greedy decoding: at each step the highest score of each branch, until the end token.
-import type { Session, Tensor } from '../onnx.ts';
+import { free, type Session, type Tensor } from '../onnx.ts';
 import { DECODER_DEPTH, DECODER_DIM, DECODER_HEADS, EOS_TOKEN, MAX_SEQ_LEN } from './configs.ts';
 import { type Branch, EncodedSymbol, INVERSE } from './vocabulary.ts';
 
@@ -71,7 +71,13 @@ export class ScoreDecoder {
       cache.forEach((value, i) => {
         feeds[`cache_in${i}`] = value;
       });
-      const outputs = await this.session.run(feeds);
+      let outputs: Record<string, Tensor>;
+      try {
+        outputs = await this.session.run(feeds);
+      } finally {
+        // About 42 MB a step, for each symbol.
+        cache.forEach(free);
+      }
       cache = cache.map((_, i) => outputs[`cache_out${i}`]);
       const samples = Object.fromEntries(
         OUTPUTS.map(([name, branch]) => [branch, argmaxLast(outputs[name])]),
@@ -105,6 +111,7 @@ export class ScoreDecoder {
       last.articulation = samples.articulation;
       last.slur = samples.slur;
     }
+    cache.forEach(free);
     return symbols;
   }
 }

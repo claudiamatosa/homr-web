@@ -23,6 +23,17 @@ export interface Tensor {
   type: 'float32' | 'float16' | 'int32' | 'int64' | 'bool' | 'uint8';
 }
 
+/**
+ * Gives back a tensor's memory at once. WebKit lets large buffers pile up for gigabytes before it collects them, which
+ * makes iPhones close the page. Nothing may use the tensor afterwards. Browsers without transfer() collect it later.
+ */
+export const free = ({ data }: Tensor) => freeBuffer(data.buffer as ArrayBuffer);
+
+/** As free, for any buffer. */
+export function freeBuffer(buffer: ArrayBuffer) {
+  if (buffer.byteLength) buffer.transfer?.(0);
+}
+
 export interface Session {
   inputNames: readonly string[];
   outputNames: readonly string[];

@@ -2,7 +2,7 @@
 // exception. Runs the segmentation model over the page in tiles and keeps, for each pixel, the class it found.
 import { fromFloat16, toFloat16 } from '../float16.ts';
 import type { Image } from '../image.ts';
-import type { Session, Tensor } from '../onnx.ts';
+import { free, type Session, type Tensor } from '../onnx.ts';
 
 export interface ExtractResult {
   staff: Image;
@@ -13,7 +13,8 @@ export interface ExtractResult {
 }
 
 const WIN_SIZE = 320;
-const BATCH_SIZE = 8;
+/** homr reads 8 tiles at a time. One at a time gives the same classes, and needs far less memory. */
+const BATCH_SIZE = 1;
 
 /** A (3, size, size) tile at (x, y), white where it reaches past the page; the gray page in all three channels. */
 function extractPatch(image: Image, y: number, x: number, size: number, out: Float32Array, at: number) {
@@ -108,6 +109,7 @@ export async function extract(
     const dims = [batch.length, 3, size, size];
     const { output } = await session.run({ input: { data, dims, type: fp16 ? 'float16' : 'float32' } });
     for (let i = 0; i < batch.length; i++) patches.push(argmax(output, i, size));
+    free(output);
     batch = [];
   };
 

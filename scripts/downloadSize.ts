@@ -32,9 +32,12 @@ export function downloadSize(
   pdfjs = join(ROOT, 'dist', 'pdfjs'),
 ): DownloadSize {
   const files = [...filesIn(bundle), ...filesIn(pdfjs)];
-  const code = files.reduce((sum, file) => sum + gzipSync(readFileSync(file), { level: 9 }).length, 0);
+  // The bundle has onnxruntime with and without WebGPU, and a browser downloads one: the larger counts.
+  const wasm = files.filter((f) => /ort-wasm.*\.wasm$/.test(f)).sort((a, b) => statSync(b).size - statSync(a).size);
+  const downloaded = files.filter((f) => !wasm.slice(1).includes(f));
+  const code = downloaded.reduce((sum, file) => sum + gzipSync(readFileSync(file), { level: 9 }).length, 0);
   const models = manifest.models.reduce((sum, m) => sum + m.bytes, 0);
-  return { code, models, total: code + models, wasm: files.filter((f) => /ort-wasm.*\.wasm$/.test(f)) };
+  return { code, models, total: code + models, wasm };
 }
 
 if (import.meta.main) {

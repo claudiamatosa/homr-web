@@ -26,12 +26,12 @@ function fakeSession(seen: number[][]): Session {
   };
 }
 
-test('cuts the page into tiles of 320 as homr does, in batches of 8', async () => {
+test('cuts the page into tiles of 320 as homr does, one at a time to save memory', async () => {
   const seen: number[][] = [];
   const image = { width: 1000, height: 700, channels: 1 as const, data: new Uint8Array(1000 * 700).fill(200) };
   const result = await extract(image, fakeSession(seen), { stepSize: 320 });
-  // Rows at 0, 320 and 380 (700 - 320); columns at 0, 320, 640 and 680: 12 tiles, a batch of 8 and one of 4.
-  expect(seen).toEqual([[8], [4]]);
+  // Rows at 0, 320 and 380 (700 - 320); columns at 0, 320, 640 and 680: 12 tiles.
+  expect(seen).toEqual(Array(12).fill([1]));
   expect([result.staff.width, result.staff.height]).toEqual([1000, 700]);
   // Each tile marks its top left pixel as staff.
   expect(result.staff.data[0]).toBe(1);

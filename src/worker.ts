@@ -1,9 +1,8 @@
 /** The library's module worker: OpenCV.js, the models and the reading all live here, off the page's thread. */
-import * as ort from 'onnxruntime-web/webgpu';
 import { ReadError } from './errors.ts';
 import { type Cv, loadCv, setCvLoader } from './homr/cv.ts';
 import { MODEL_NAMES, type ModelName, type Models, modelsFromSessions } from './homr/models.ts';
-import { createSession, type Provider, type Session, setOrt } from './homr/onnx.ts';
+import { createSession, freeBuffer, type Provider, type Session, setOrt } from './homr/onnx.ts';
 import { NoStaffDetectedError, runHomr } from './homr/processImage.ts';
 import { serialize } from './homr/xml.ts';
 import { countPages, drawPages, LIMITS } from './pages.ts';
@@ -15,9 +14,6 @@ interface Scope {
 }
 const scope = self as unknown as Scope;
 
-setOrt(ort);
-// onnxruntime-web reports where it placed each node as a warning; only errors are worth the page's console.
-ort.env.logLevel = 'error';
 setCvLoader(async () => {
   // dist/opencv.js is OpenCV.js wrapped as an ES module by scripts/build.ts. Bundlers copy it as an asset from this
   // new URL(), instead of converting its CommonJS export, a promise, into an object that only looks like one.
@@ -35,13 +31,34 @@ let timings = false;
 const sessions: Partial<Record<ModelName, Session>> = {};
 let models: Models | undefined;
 
-/** Segmentation and the encoder run on the graphics card where there is one; the decoder is faster on WebAssembly. */
-async function providersFor(name: ModelName): Promise<Provider[]> {
-  if (providers === 'wasm' || (name !== 'segmentation' && name !== 'encoder')) return ['wasm'];
+async function hasGraphicsCard() {
+  if (providers === 'wasm') return false;
   const gpu = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-  const adapter = await gpu?.requestAdapter().catch(() => null);
-  return adapter ? ['webgpu', 'wasm'] : ['wasm'];
+  return Boolean(await gpu?.requestAdapter().catch(() => null));
 }
+
+/**
+ * Starts onnxruntime-web once, and says whether it uses the graphics card. The build with WebGPU takes about 200 MB
+ * more memory in WebKit, used or not, so it is only loaded where there is a graphics card to use.
+ */
+let runtime: Promise<boolean> | undefined;
+const startRuntime = () => {
+  runtime ??= (async () => {
+    const usesGpu = await hasGraphicsCard();
+    const ort = await (usesGpu ? import('onnxruntime-web/webgpu') : import('onnxruntime-web/wasm'));
+    // onnxruntime-web reports where it placed each node as a warning; only errors are worth the page's console.
+    ort.env.logLevel = 'error';
+    // Threads need the page to be cross-origin isolated; without it, onnxruntime-web uses one.
+    ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+    setOrt(ort);
+    return usesGpu;
+  })();
+  return runtime;
+};
+
+/** Segmentation and the encoder run on the graphics card where there is one; the decoder is faster on WebAssembly. */
+const providersFor = async (name: ModelName): Promise<Provider[]> =>
+  (await startRuntime()) && (name === 'segmentation' || name === 'encoder') ? ['webgpu', 'wasm'] : ['wasm'];
 
 const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -53,6 +70,9 @@ async function loadModel(name: ModelName, sha256: string, bytes: ArrayBuffer) {
     sessions[name] = await createSession(new Uint8Array(bytes), await providersFor(name));
   } catch (error) {
     throw new ReadError('model', `The ${name} model can't be started: ${(error as Error).message}`);
+  } finally {
+    // The session has a copy of its own. Left to itself, WebKit keeps all the models' bytes, 175 MB, while it reads.
+    freeBuffer(bytes);
   }
   if (MODEL_NAMES.every((n) => sessions[n])) models = modelsFromSessions(sessions as Record<ModelName, Session>);
 }
@@ -108,14 +128,13 @@ scope.addEventListener('message', async ({ data }) => {
   try {
     if (data.type === 'init') {
       ({ providers, assets, timings } = data);
-      // Threads need the page to be cross-origin isolated; without it, onnxruntime-web uses one.
-      ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
     } else if (data.type === 'model') {
       await loadModel(data.name, data.sha256, data.bytes);
       scope.postMessage({ type: 'loaded', name: data.name });
     } else if (data.type === 'read') await read(data.id, data.files);
     else if (data.type === 'smoke') {
       await loadCv();
+      await startRuntime();
       const session = await createSession(new Uint8Array(data.model), ['wasm']);
       await session.release();
       scope.postMessage({ type: 'smoke', cv: true, session: true });
