@@ -4,7 +4,50 @@ Reads sheet music from PDFs and images in a web browser, and turns it into Music
 
 This is a browser port of [homr](https://github.com/liebharc/homr) by Christian Liebhardt and the homr contributors. All the music recognition comes from homr. This port only changes how it runs.
 
-It is a work in progress, and not published yet.
+It reads the same music as homr on all its test pieces in Chrome, and on three of them in Firefox and in WebKit, the engine of Safari. It is not published on npm yet.
+
+## Use
+
+```sh
+npm install @claudiamatosa/homr-web
+```
+
+```ts
+import { createReader, MODELS, ReadError } from '@claudiamatosa/homr-web';
+
+// The library downloads nothing: the page fetches the models, and may keep them in a cache.
+// MODELS lists the address of each model at a fixed Hugging Face commit, with its size and SHA-256.
+const reader = await createReader({
+  loadModel: async (model) => (await fetch(model.url)).arrayBuffer(),
+  onProgress: ({ step, done, total }) => console.log(step, done, total),
+});
+
+try {
+  // One or more pages, in order: PDFs, PNG, JPEG or WebP pictures. They are read as one piece.
+  const { musicXml, pages, warnings } = await reader.read(files, { signal });
+} catch (error) {
+  if (error instanceof ReadError) console.log(error.kind); // no-music, unreadable, too-large, model or memory
+} finally {
+  reader.close(); // ends the worker, which frees the models
+}
+```
+
+- **Models:** about 175 MB in all. The SHA-256 of each model is checked: a stale cache or a proxy's error page fails at once with `kind: 'model'`.
+- **Warnings:** `empty-page` (no staff found; the page is skipped), `low-resolution` (staff lines under 10 pixels apart, about 150 dpi or less), and `scaled-down` (a page or picture over 4800 pixels on its long side is drawn smaller).
+- **Limits:** at most 200 MB a file and 200 pages a read. A picture over 100 megapixels fails with `too-large`.
+- **Stopping:** aborting the `signal` ends the worker at once; the next `read` starts a new one and calls `loadModel` again.
+- **Speed:** segmentation and the encoder run on the graphics card through WebGPU where there is one, everything else on WebAssembly. In Chrome on a recent Mac a page takes about 9 seconds, or 17 without WebGPU. Pass `providers: 'wasm'` to never use WebGPU.
+
+### What the page needs to serve
+
+- **The worker and its files:** Vite (tested) copies them from the `new URL(..., import.meta.url)` references in the library: the worker, OpenCV.js and the WebAssembly file of onnxruntime. Other bundlers that follow these references should work too, but are not tested.
+- **PDF.js's assets:** copy `node_modules/homr-web/dist/pdfjs/` to the site, and pass its address as `assets` (it ends in a slash). Scans need its WebAssembly decoders; some PDFs need its fonts.
+- **Threads (optional, faster):** serve the page with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them, WebAssembly runs on one thread.
+- **Security policy:** the page itself can keep a strict policy with no `unsafe-eval`. The worker needs `'unsafe-eval'` and `'wasm-unsafe-eval'`, because OpenCV.js and onnxruntime-web build functions from text. Where the site can send headers, give the worker's files a policy of their own that allows those and `connect-src 'self'`. PDF.js, which reads the files, never builds code from text, and a test checks that.
+
+## Related
+
+[homr-web by jymen](https://github.com/jymen/homr-web), published on npm as `homr-web`, is another browser port of homr, of release 0.7.0. It reads one page image at a time, and also reads chord symbols, titles and tablature. This port follows homr's newer main branch (newer reading models, staff relations and number reading), reads multi-page PDFs as one piece, and is checked against homr step by step.
 
 ## Licences
 
@@ -14,7 +57,7 @@ It is a work in progress, and not published yet.
 
 ### If an app uses this library
 
-The homr app permission asks every app that uses it to show this line, for example on an About or credits screen:
+Under the homr app permission, every app that uses it shows this line, for example on an About or credits screen:
 
 > Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0
 

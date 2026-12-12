@@ -36,6 +36,11 @@ export async function createModels(
     await Promise.all(Object.values(sessions).map((s) => s.release()));
     throw error;
   }
+  return modelsFromSessions(sessions);
+}
+
+/** The models from sessions already made, one for each name. */
+export function modelsFromSessions(sessions: Record<ModelName, Session>): Models {
   return {
     segmentation: sessions.segmentation,
     staffRelations: new StaffRelationModel(sessions.staffRelations),

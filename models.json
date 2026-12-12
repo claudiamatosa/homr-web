@@ -3,7 +3,7 @@
   "release": "https://github.com/liebharc/homr/releases/download/onnx_checkpoints/",
   "huggingFace": {
     "repository": "hyperraccoon/homr-web",
-    "commit": "64e07c63d8169717f5fe033a71295e655ce43910"
+    "commit": "f1b4bc68b55fa54fe77350e5560dc3c2c7109850"
   },
   "models": [
     {
