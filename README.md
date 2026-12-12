@@ -11,7 +11,7 @@ The [docs site](https://claudiamatosa.github.io/homr-web/) has the API, the mode
 ## Use
 
 ```sh
-npm install "github:claudiamatosa/homr-web#77f692b"
+npm install "github:claudiamatosa/homr-web#e00a5db"
 ```
 
 ```ts
