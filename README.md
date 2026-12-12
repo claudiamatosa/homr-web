@@ -6,10 +6,12 @@ This is a browser port of [homr](https://github.com/liebharc/homr) by Christian 
 
 It reads the same music as homr on all its test pieces in Chrome, and on three of them in Firefox and in WebKit, the engine of Safari. It is not published on npm yet.
 
+The [docs site](https://claudiamatosa.github.io/homr-web/) has the API, the models, what to serve, and a page that reads a file. `npm run site` builds it from `site/` into `.tmp/site`.
+
 ## Use
 
 ```sh
-npm install @claudiamatosa/homr-web
+npm install "github:claudiamatosa/homr-web#77f692b"
 ```
 
 ```ts
@@ -41,7 +43,7 @@ try {
 ### What the page needs to serve
 
 - **The worker and its files:** Vite (tested) copies them from the `new URL(..., import.meta.url)` references in the library: the worker, OpenCV.js and the WebAssembly file of onnxruntime. Other bundlers that follow these references should work too, but are not tested.
-- **PDF.js's assets:** copy `node_modules/homr-web/dist/pdfjs/` to the site, and pass its address as `assets` (it ends in a slash). Scans need its WebAssembly decoders; some PDFs need its fonts.
+- **PDF.js's assets:** copy `node_modules/@claudiamatosa/homr-web/dist/pdfjs/` to the site, and pass its address as `assets` (it ends in a slash). Scans need its WebAssembly decoders; some PDFs need its fonts.
 - **Threads (optional, faster):** serve the page with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them, WebAssembly runs on one thread.
 - **Security policy:** the page itself can keep a strict policy with no `unsafe-eval`. The worker needs `'unsafe-eval'` and `'wasm-unsafe-eval'`, because OpenCV.js and onnxruntime-web build functions from text. Where the site can send headers, give the worker's files a policy of their own that allows those and `connect-src 'self'`. PDF.js, which reads the files, never builds code from text, and a test checks that.
 

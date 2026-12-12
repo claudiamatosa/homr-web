@@ -14,11 +14,14 @@ const FOLDERS: [string, string][] = [
   ['/models/', join(ROOT, '.tmp', 'models-out')],
   // What a page using homr-web copies from dist/pdfjs: PDF.js's decoders, fonts and colour profiles.
   ['/pdfjs/', join(ROOT, 'dist', 'pdfjs')],
+  ['/site/', join(ROOT, '.tmp', 'site')],
   ['/', join(ROOT, '.tmp', 'e2e-page')],
 ];
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.md': 'text/markdown; charset=utf-8',
   '.mjs': 'text/javascript',
   '.wasm': 'application/wasm',
   '.json': 'application/json',
@@ -55,6 +58,11 @@ createServer((request, response) => {
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
   if (!existsSync(file)) return void response.writeHead(404, ISOLATION).end();
   const type = TYPES[extname(file)] ?? 'application/octet-stream';
+  // The docs site is tested as GitHub Pages serves it, without these headers.
+  if (prefix === '/site/') {
+    response.writeHead(200, { 'Content-Type': type });
+    return void createReadStream(file).pipe(response);
+  }
   const policy = type.startsWith('text/html') ? PAGE_POLICY : WORKER_POLICY;
   response.writeHead(200, { ...ISOLATION, 'Content-Security-Policy': policy, 'Content-Type': type });
   createReadStream(file).pipe(response);

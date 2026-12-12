@@ -15,5 +15,5 @@
     "types": ["node"],
     "paths": { "@claudiamatosa/homr-web": ["./src/index.ts"] }
   },
-  "include": ["scripts", "corpus", "test", "src", "e2e", "playwright.config.ts"]
+  "include": ["scripts", "corpus", "test", "src", "e2e", "site", "playwright.config.ts"]
 }

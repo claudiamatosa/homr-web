@@ -10,5 +10,11 @@
       "style": { "noNonNullAssertion": "off" },
       "suspicious": { "noImportCycles": "error" }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["site/*.html"],
+      "linter": { "rules": { "a11y": { "noNoninteractiveTabindex": "off", "useSemanticElements": "off" } } }
+    }
+  ]
 }
