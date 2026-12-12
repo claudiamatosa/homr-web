@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>homr-web: read sheet music in the browser</title>
+    <meta name="description" content="A TypeScript library that turns PDFs and pictures of sheet music into MusicXML, in the browser." />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header class="masthead">
+      <div>
+        <h1 class="staff"><span class="name">homr-web</span></h1>
+        <p>Turns PDFs and pictures of printed sheet music into MusicXML, in the browser. Nothing is uploaded: the music is read on the device, in a web worker.</p>
+        <div class="links">
+          <a class="button" href="./try.html">Try it with a file</a>
+          <a href="https://github.com/claudiamatosa/homr-web">Code on GitHub</a>
+        </div>
+      </div>
+    </header>
+    <div class="page">
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#read">Read a file</a></li>
+          <li><a href="#api">API</a></li>
+          <li><a href="#models">Models</a></li>
+          <li><a href="#serve">Serve the files</a></li>
+          <li><a href="#limits">Speed and limits</a></li>
+          <li><a href="#licence">Licence and credits</a></li>
+        </ul>
+      </nav>
+      <main id="content">
+        <h2 id="about">A port of homr</h2>
+        <p>All the music recognition comes from <a href="https://github.com/liebharc/homr">homr</a>, by Christian Liebhardt and the homr contributors. homr is written in Python. This port runs the same steps and the same models in TypeScript, and reads the same music as homr on all the test pieces in Chrome, and on three of them in Firefox and in WebKit, the engine of Safari.</p>
+
+        <h2 id="install">Install</h2>
+        <p>The package is not on npm yet. Install it from GitHub, at a fixed commit:</p>
+        <pre tabindex="0" role="region" aria-label="Install command"><code>npm install "github:claudiamatosa/homr-web#77f692b"</code></pre>
+
+        <h2 id="read">Read a file</h2>
+        <p>Make a reader, give it one or more files in page order, and close it when done.</p>
+        <pre tabindex="0" role="region" aria-label="Example: read a file"><code><!-- example: examples/read.ts --></code></pre>
+        <p>The library downloads nothing by itself. <code>loadModel</code> is a function of the page, so the page decides where the models come from. The one used above is under <a href="#models">Models</a>.</p>
+
+        <h2 id="api">API</h2>
+        <h3><code>createReader(options)</code></h3>
+        <p>Starts the worker, loads the models into it, and resolves to a reader.</p>
+        <div class="table" tabindex="0" role="region" aria-label="Options of createReader">
+          <table>
+            <thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>loadModel(model)</code></th><td>Required. Resolves to the bytes of a model, as an <code>ArrayBuffer</code> or <code>Uint8Array</code>. An <code>ArrayBuffer</code> is handed to the worker and can’t be used afterwards. A <code>Uint8Array</code> is copied.</td></tr>
+              <tr><th scope="row"><code>assets</code></th><td>The address of the PDF.js files, ending in a slash. See <a href="#serve">Serve the files</a>.</td></tr>
+              <tr><th scope="row"><code>onProgress</code></th><td>Called with <code>{ step, done, total }</code>. The step is <code>'models'</code> or <code>'pages'</code>.</td></tr>
+              <tr><th scope="row"><code>providers</code></th><td><code>'auto'</code>, the default, uses the graphics card through WebGPU where there is one. <code>'wasm'</code> never does.</td></tr>
+              <tr><th scope="row"><code>timings</code></th><td>Adds the seconds each stage took to the results.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3><code>reader.read(files, { signal })</code></h3>
+        <p>Reads one <code>Blob</code> or several, in order, as one piece: PDF, PNG, JPEG or WebP. One read runs at a time. Aborting the signal ends the worker at once. The next read starts a new one and calls <code>loadModel</code> again. It resolves to:</p>
+        <ul>
+          <li><code>musicXml</code>: the music, as text.</li>
+          <li><code>pages</code>: for each page, the file and page number, the number of staffs found, and the seconds taken.</li>
+          <li><code>warnings</code>: what may have gone wrong, each with a file and page number.</li>
+        </ul>
+        <div class="table" tabindex="0" role="region" aria-label="Warnings">
+          <table>
+            <thead><tr><th scope="col">Warning</th><th scope="col">Meaning</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>empty-page</code></th><td>No staff was found, so the page was skipped.</td></tr>
+              <tr><th scope="row"><code>low-resolution</code></th><td>The staff lines are under 10 pixels apart, about 150 dpi or less. Expect mistakes.</td></tr>
+              <tr><th scope="row"><code>scaled-down</code></th><td>The page was over 4800 pixels on the long side, and was drawn smaller.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3><code>reader.close()</code></h3>
+        <p>Ends the worker, which frees the memory the models take.</p>
+        <h3><code>ReadError</code></h3>
+        <p>Thrown when a read fails. <code>kind</code> is the reason, and <code>page</code> is the page number across all files, where known.</p>
+        <div class="table" tabindex="0" role="region" aria-label="Kinds of ReadError">
+          <table>
+            <thead><tr><th scope="col">Kind</th><th scope="col">Meaning</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>no-music</code></th><td>No page has any music.</td></tr>
+              <tr><th scope="row"><code>unreadable</code></th><td>A file is damaged, locked with a password, or not a PDF or picture.</td></tr>
+              <tr><th scope="row"><code>too-large</code></th><td>A file, a picture or the number of pages is over the <a href="#limits">limits</a>.</td></tr>
+              <tr><th scope="row"><code>model</code></th><td>A model couldn’t be loaded, or is not the expected one.</td></tr>
+              <tr><th scope="row"><code>memory</code></th><td>The worker stopped midway, most often because memory ran out.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="models">Models</h2>
+        <p>There are six models, <!-- models size --> in all. <code>MODELS</code> lists each one with a <code>name</code>, a <code>url</code> at a fixed Hugging Face commit, and the size in <code>bytes</code> and <code>sha256</code>. The library checks the SHA-256 of each model before using it, so a damaged download fails at once with <code>kind: 'model'</code>.</p>
+        <div class="table" tabindex="0" role="region" aria-label="Models">
+          <table>
+            <thead><tr><th scope="col">Model</th><th scope="col">Size</th><th scope="col">SHA-256</th></tr></thead>
+            <tbody><!-- models --></tbody>
+          </table>
+        </div>
+        <h3>Download once, and keep them</h3>
+        <p>This is the loader this site uses. It keeps the models in the browser’s cache and reports the bytes as they arrive. After an error of kind <code>model</code>, call <code>forgetModels</code> before trying again.</p>
+        <pre tabindex="0" role="region" aria-label="Example: load and keep the models"><code><!-- example: models.ts --></code></pre>
+
+        <h2 id="serve">Serve the files</h2>
+        <h3>The worker</h3>
+        <p>Vite finds the worker, OpenCV.js and the WebAssembly file by itself. Set <code>worker: { format: 'es' }</code> in the Vite configuration. Other bundlers that follow <code>new URL(…, import.meta.url)</code> should work too, but are not tested.</p>
+        <h3>PDF.js</h3>
+        <p>Copy <code>node_modules/@claudiamatosa/homr-web/dist/pdfjs/</code> to the site, and pass the address as <code>assets</code>. Scans need the decoders in it, and some PDFs need the fonts.</p>
+        <h3>Threads</h3>
+        <p>WebAssembly runs on several threads, which is faster, when the page is served with these headers. Without them everything still works, on one thread. GitHub Pages can’t send them, so this site uses one thread.</p>
+        <pre tabindex="0" role="region" aria-label="Headers for threads"><code>Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp</code></pre>
+        <h3>Security policy</h3>
+        <p>The page can keep a strict Content Security Policy, with no <code>unsafe-eval</code>. OpenCV.js and onnxruntime-web build functions from text, so the worker needs it. Where the server can send headers, give the worker’s files a policy of their own:</p>
+        <pre tabindex="0" role="region" aria-label="Security policy for the worker"><code>default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'</code></pre>
+
+        <h2 id="limits">Speed and limits</h2>
+        <ul>
+          <li><strong>Speed:</strong> in Chrome on a recent Mac, with threads, a page takes about 9 seconds, or 17 without WebGPU.</li>
+          <li><strong>Size:</strong> at most 200 MB a file, 200 pages a read, and 100 megapixels a picture.</li>
+          <li><strong>Phones:</strong> reading needs a lot of memory. On iPhones the browser has been seen to close or reload the page.</li>
+          <li><strong>Music:</strong> printed music only, not handwriting. It is tested on clean PDFs and scans. Phone photos are not tested yet.</li>
+        </ul>
+
+        <h2 id="licence">Licence and credits</h2>
+        <p>The code is under the <a href="https://github.com/claudiamatosa/homr-web/blob/main/LICENSE">AGPL-3.0</a> with the <a href="https://github.com/claudiamatosa/homr-web/blob/main/LICENSE_EXCEPTION.md">homr app permission</a>, the same as homr. The permission lets apps that only call this library keep a licence of their own.</p>
+        <h3>The line every app must show</h3>
+        <p>Show this in every app that uses the library, for example on an About or credits screen:</p>
+        <blockquote>Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0</blockquote>
+        <p>Link to homr first, then to this port. If you change the library and people use it over a network, publish your changes.</p>
+        <h3>Model weights</h3>
+        <p>The weights are unchanged from homr, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Credit them as:</p>
+        <blockquote>homr model weights by the homr contributors, https://github.com/liebharc/homr, licensed under CC BY-SA 4.0</blockquote>
+        <p>The training data and the starting weights have terms of their own. Read <a href="https://github.com/liebharc/homr/blob/main/LICENSE_FAQ.md#model-weights">homr’s licence questions</a> before using this commercially.</p>
+      </main>
+    </div>
+    <footer class="foot">Uses <a href="https://github.com/liebharc/homr">homr</a>, licensed under AGPL-3.0. <a href="./licenses.md">Licences of the other libraries</a>.</footer>
+  </body>
+</html>

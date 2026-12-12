@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Try homr-web with a file</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./try.ts"></script>
+  </head>
+  <body>
+    <main class="page narrow">
+      <p><a href="./index.html">homr-web documentation</a></p>
+      <h1>Try it with a file</h1>
+      <p>Choose printed sheet music, and get MusicXML that opens in MuseScore and other notation apps. Your files stay on this device.</p>
+      <p>The first time, <!-- models size --> of models are downloaded and kept in the browser. Use a computer: phones often don’t have enough memory, and the page may reload.</p>
+      <div class="panel">
+        <label for="files">PDF or pictures, in page order</label>
+        <input id="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" />
+        <p><button id="example" class="button quiet" type="button">Use an example scan</button></p>
+      </div>
+      <section id="working" class="panel" aria-label="Progress" hidden>
+        <p id="step"></p>
+        <p><progress id="bar" aria-labelledby="step" max="1" value="0"></progress></p>
+        <button id="stop" class="button quiet" type="button">Stop</button>
+      </section>
+      <p id="status" role="status"></p>
+      <section id="result" class="panel" aria-label="Result" hidden>
+        <ul id="warnings"></ul>
+        <p><button id="download" class="button" type="button">Download MusicXML</button></p>
+        <details>
+          <summary>Show the MusicXML</summary>
+          <pre tabindex="0" role="region" aria-label="MusicXML"><code id="xml"></code></pre>
+        </details>
+      </section>
+    </main>
+    <footer class="foot">
+      <p>Uses <a href="https://github.com/liebharc/homr">homr</a>, licensed under AGPL-3.0, through <a href="https://github.com/claudiamatosa/homr-web">homr-web</a>.</p>
+      <p>homr model weights by the homr contributors, <a href="https://github.com/liebharc/homr">https://github.com/liebharc/homr</a>, licensed under CC BY-SA 4.0. <a href="./licenses.md">Licences of the other libraries</a>.</p>
+    </footer>
+  </body>
+</html>

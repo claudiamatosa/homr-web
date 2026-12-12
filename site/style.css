@@ -1,0 +1,244 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fbfaf6, #17191c);
+  --sheet: light-dark(#ffffff, #202327);
+  --ink: light-dark(#1b1d21, #eceae4);
+  --soft: light-dark(#454951, #c3c4c6);
+  --line: light-dark(#c9c8c2, #45494f);
+  --accent: light-dark(#0b4a6f, #9bd3f2);
+  --on-accent: light-dark(#ffffff, #10202a);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-padding-top: 1.5rem;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    1.0625rem / 1.6 system-ui,
+    sans-serif;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+h2 {
+  margin: 3.5rem 0 1rem;
+  font-size: 1.625rem;
+}
+h3 {
+  margin: 2rem 0 0.5rem;
+  font-size: 1.1875rem;
+}
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+pre {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+  line-height: 1.55;
+}
+pre code {
+  font-size: 0.8125rem;
+}
+blockquote {
+  margin: 1rem 0;
+  padding: 0.75rem 1.25rem;
+  border-left: 4px solid var(--accent);
+  background: var(--sheet);
+}
+main p,
+main li,
+blockquote {
+  max-width: 42rem;
+  overflow-wrap: anywhere;
+}
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  padding: 0.5rem 1rem;
+  background: var(--sheet);
+}
+.skip:focus {
+  top: 1rem;
+}
+/* Five staff lines, behind the name. */
+.masthead {
+  padding: 3rem 1.5rem 2.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.masthead > div,
+.page,
+.foot {
+  max-width: 68rem;
+  margin: 0 auto;
+}
+.masthead h1 {
+  margin: 0;
+  padding: 0.35em 0;
+  font: 700 clamp(2.25rem, 7vw, 4rem) / 1 var(--mono);
+  letter-spacing: -0.04em;
+}
+.masthead .name {
+  padding-right: 0.3em;
+  background: var(--paper);
+}
+.masthead .staff {
+  background:
+    repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 0.75rem) left center / 100% calc(3rem + 1px)
+    no-repeat;
+}
+.masthead p {
+  max-width: 38rem;
+  margin: 1rem 0 0;
+  font-size: 1.1875rem;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  margin-top: 1.5rem;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button.quiet {
+  background: transparent;
+  color: var(--accent);
+}
+.page {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 3rem;
+  padding: 0 1.5rem 4rem;
+}
+.page > nav {
+  position: sticky;
+  top: 1.5rem;
+  align-self: start;
+  margin-top: 3.5rem;
+}
+.page > nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.page > nav a {
+  display: block;
+  padding: 0.35rem 0;
+}
+main {
+  min-width: 0;
+}
+main li + li {
+  margin-top: 0.4rem;
+}
+.table {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+th,
+td {
+  padding: 0.6rem 1rem 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+thead th {
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.foot {
+  padding: 1.5rem;
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.narrow {
+  display: block;
+  max-width: 48rem;
+  padding: 2rem 1.5rem 4rem;
+}
+.panel {
+  margin: 1.5rem 0;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+}
+.panel > :first-child {
+  margin-top: 0;
+}
+.panel label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+input[type="file"] {
+  max-width: 100%;
+  min-height: 2.75rem;
+  font: inherit;
+}
+input::file-selector-button {
+  min-height: 2.75rem;
+  margin-right: 1rem;
+  padding: 0.25rem 1rem;
+  font: inherit;
+}
+progress {
+  width: 100%;
+  height: 0.75rem;
+  accent-color: var(--accent);
+}
+[hidden] {
+  display: none;
+}
+@media (max-width: 48rem) {
+  .page {
+    display: block;
+  }
+  .page > nav {
+    position: static;
+    margin-top: 2rem;
+  }
+  .page > nav a {
+    min-height: 2.75rem;
+  }
+}

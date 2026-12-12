@@ -15,7 +15,8 @@
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
     "build": "node scripts/build.ts",
-    "e2e": "npm run build && vite build --config e2e/vite.config.ts --logLevel warn && playwright test"
+    "site": "npm run build && vite build --config site/vite.config.ts --logLevel warn",
+    "e2e": "npm run site && vite build --config e2e/vite.config.ts --logLevel warn && playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
