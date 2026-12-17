@@ -67,6 +67,21 @@ test('explains a file that can’t be read, and stops when asked', async ({ page
   await expect(input).toBeEnabled();
 });
 
+test('turns the graphics card off when asked, and reads the example scan', async ({ page, browserName }) => {
+  test.skip(browserName !== 'webkit', 'The switch is for phones, which use this engine');
+  await page.goto('/site/try.html');
+  const note = page.getByText('The graphics card is off on this page');
+  await expect(note).toBeHidden();
+  await withModels(page);
+  await page.getByRole('link', { name: 'try without the graphics card' }).click();
+  await expect(page).toHaveURL(/providers=wasm/);
+  await expect(note).toBeVisible();
+  await page.getByRole('button', { name: 'Use an example scan' }).click();
+  await expect(page.getByRole('button', { name: 'Download MusicXML' })).toBeVisible({ timeout: 10 * 60_000 });
+  await expect(page.getByRole('status')).toContainText('Done: 1 page');
+  expect(problems).toEqual([]);
+});
+
 test('says when the models can’t be downloaded', async ({ page }) => {
   await page.route('https://huggingface.co/**', (route) => route.abort());
   await page.goto('/site/try.html');

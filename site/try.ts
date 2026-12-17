@@ -31,6 +31,10 @@ const show = (text: string, value: number) => {
   bar.value = value;
 };
 
+/** ?providers=wasm keeps the models off the graphics card: slower, with less memory, for trying on phones. */
+const providers = new URLSearchParams(location.search).get('providers') === 'wasm' ? 'wasm' : 'auto';
+find('slow').hidden = providers !== 'wasm';
+
 let stopping = new AbortController();
 find('stop').addEventListener('click', () => stopping.abort());
 
@@ -46,6 +50,7 @@ async function read(getFiles: (signal: AbortSignal) => Promise<Blob[]>) {
   try {
     const chosen = await getFiles(signal);
     const reader = await createReader({
+      providers,
       assets: new URL('./pdfjs/', location.href),
       loadModel: (model) =>
         loadModel(model, {
