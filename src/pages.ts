@@ -6,6 +6,7 @@
 import { ReadError } from './errors.ts';
 import { kindOf } from './fileKind.ts';
 import { bgr, type Image } from './homr/image.ts';
+import { type TextItem, textItemsOf } from './homr/layout.ts';
 
 export const LIMITS = {
   /** Bytes in one file. */
@@ -27,6 +28,8 @@ export interface DrawnPage {
   image: Image;
   /** The size before it was scaled down to LIMITS.longSide. */
   scaledFrom?: [number, number];
+  /** The words of a PDF page; none for pictures and for scans without a text layer. */
+  text?: TextItem[];
 }
 
 interface Options {
@@ -120,8 +123,9 @@ async function* pdfPages(
         throw new ReadError('unreadable', `Page ${n} can't be drawn: ${(error as Error).message}`, first + n - 1);
       }
       const image = pixels();
+      const text = textItemsOf((await page.getTextContent()).items, viewport);
       page.cleanup();
-      yield { file, page: n, image, ...(scaled ? { scaledFrom: natural } : {}) };
+      yield { file, page: n, image, text, ...(scaled ? { scaledFrom: natural } : {}) };
     }
   } finally {
     await task.destroy();

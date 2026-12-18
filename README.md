@@ -26,7 +26,7 @@ const reader = await createReader({
 
 try {
   // One or more pages, in order: PDFs, PNG, JPEG or WebP pictures. They are read as one piece.
-  const { musicXml, pages, warnings } = await reader.read(files, { signal });
+  const { musicXml, pages, warnings, layout } = await reader.read(files, { signal });
 } catch (error) {
   if (error instanceof ReadError) console.log(error.kind); // no-music, unreadable, too-large, model or memory
 } finally {
@@ -36,6 +36,7 @@ try {
 
 - **Models:** about 175 MB in all. The SHA-256 of each model is checked: a stale cache or a proxy's error page fails at once with `kind: 'model'`.
 - **Warnings:** `empty-page` (no staff found; the page is skipped), `low-resolution` (staff lines under 10 pixels apart, about 150 dpi or less), and `scaled-down` (a page or picture over 4800 pixels on its long side is drawn smaller).
+- **Layout:** for each page that has music, where each line of music is (its top staff, as shares of the page from the top left) and the measure that starts it, counted through the piece as in the MusicXML. For a PDF it also has the page's words, from its text layer, with their places: titles, composers and movement headings can be found from them. Pictures and scans have no words.
 - **Limits:** at most 200 MB a file and 200 pages a read. A picture over 100 megapixels fails with `too-large`.
 - **Stopping:** aborting the `signal` ends the worker at once; the next `read` starts a new one and calls `loadModel` again.
 - **Speed:** segmentation and the encoder run on the graphics card through WebGPU where there is one, everything else on WebAssembly. In Chrome on a recent Mac a page takes about 9 seconds, or 17 without WebGPU. Pass `providers: 'wasm'` to never use WebGPU.

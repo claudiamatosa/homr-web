@@ -7,9 +7,10 @@ import { loadRecording, recordedPages } from '../../test/recordings.ts';
 import { differences, musicOf } from '../../test/sameMusic.ts';
 import { heapBytes, liveCount, loadCv } from './cv.ts';
 import type { Image } from './image.ts';
+import { lineStarts } from './layout.ts';
 import { createModels, type Models } from './models.ts';
 import type { NdArray } from './ndarray.ts';
-import { NoStaffDetectedError, runHomr } from './processImage.ts';
+import { NoStaffDetectedError, type PageInfo, runHomr } from './processImage.ts';
 import { serialize } from './xml.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -69,6 +70,31 @@ describe.skipIf(pages.length === 0 || !haveModels())('whole pieces', () => {
       const without = await runHomr([first, second], models);
       expect(differences(musicOf(serialize(without)), musicOf(serialize(withBlank)))).toEqual([]);
       await expect(runHomr([blank(first)], models)).rejects.toBeInstanceOf(NoStaffDetectedError);
+    },
+    PIECE_TIMEOUT,
+  );
+
+  test(
+    'says where each line of music is on its page, and which measure starts it, through the piece',
+    async () => {
+      const two = [1, 2].map((n) => decoded('two-pages', 'score', n));
+      const pages: PageInfo[] = [];
+      const xml = await runHomr(two, models, { onPage: (_page, _seconds, info) => pages.push(info) });
+      const lines = pages.flatMap((page) => page.lines);
+      // The joined pages mark new lines inside each page; each page also starts on a new line.
+      const pageStarts = pages.map((page) => page.lines[0].measure);
+      const starts = [...new Set([...lineStarts(xml), ...pageStarts])].sort((a, b) => a - b);
+      expect(lines.map((line) => line.measure)).toEqual(starts);
+      expect(pageStarts[1]).toBeGreaterThan(0);
+      for (const page of pages) {
+        expect(page.lines.map((line) => line.top)).toEqual(
+          [...page.lines.map((line) => line.top)].sort((a, b) => a - b),
+        );
+        for (const { top, bottom, left, right } of page.lines) {
+          expect(0 < top && top < bottom && bottom < 1).toBe(true);
+          expect(0 <= left && left < right && right <= 1).toBe(true);
+        }
+      }
     },
     PIECE_TIMEOUT,
   );

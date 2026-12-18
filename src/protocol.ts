@@ -1,4 +1,5 @@
 import type { ReadErrorKind } from './errors.ts';
+import type { LineLayout, TextItem } from './homr/layout.ts';
 import type { ModelName } from './homr/models.ts';
 import type { Stage } from './homr/processImage.ts';
 
@@ -23,10 +24,24 @@ export type Warning =
   | { kind: 'low-resolution'; file: number; page: number; staffSpace: number }
   | { kind: 'scaled-down'; file: number; page: number; from: [number, number]; to: [number, number] };
 
+/** Where the music and the words are on one page, for finding headings and titles. */
+export interface PageLayout {
+  /** Which file, counting from 1. */
+  file: number;
+  /** Which page of that file, counting from 1. */
+  page: number;
+  /** Each line of music, from top to bottom, with the measure that starts it, counted through the piece. */
+  lines: LineLayout[];
+  /** The words of a PDF page; empty for pictures and scans. */
+  text: TextItem[];
+}
+
 export interface ReadResult {
   musicXml: string;
   pages: PageResult[];
   warnings: Warning[];
+  /** One for each page that was read, in order. */
+  layout: PageLayout[];
 }
 
 /** Checks the worker can load OpenCV.js and make a session; used by the browser tests. */

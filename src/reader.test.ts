@@ -54,7 +54,7 @@ const start = (worker = () => new FakeWorker()) => {
   );
   return { reader, loaded, progress };
 };
-const result = { musicXml: '<score-partwise/>', pages: [], warnings: [] };
+const result = { musicXml: '<score-partwise/>', pages: [], warnings: [], layout: [] };
 const lastRead = (worker: FakeWorker) =>
   worker.sent.filter((m) => m.type === 'read').at(-1) as Extract<ToWorker, { type: 'read' }>;
 

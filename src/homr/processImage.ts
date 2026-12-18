@@ -4,6 +4,7 @@
 import { autocropWithOffset } from './autocrop.ts';
 import { applyClahe } from './colorAdjust.ts';
 import type { Image } from './image.ts';
+import { countMeasures, type LineLayout, lineStarts, linesOf } from './layout.ts';
 import { InputPredictions } from './model.ts';
 import type { Models } from './models.ts';
 import { generateXml, lastTimeSignatures, type TimeSignature } from './musicXmlGenerator.ts';
@@ -70,6 +71,8 @@ export interface PageInfo {
   staffSpace: number;
   /** Seconds each stage took. */
   stages: Partial<Record<Stage, number>>;
+  /** Where each line of music is on the page, from top to bottom, with the measure that starts it. */
+  lines: LineLayout[];
 }
 
 /** One page's MusicXML and what was found on it. */
@@ -94,7 +97,19 @@ export async function readPage(
   const staffSpace = median(staffs.map((s) => s.averageUnitSize)) * Math.abs(x1 - x0);
   const xml = generateXml({}, voices, '', inheritedTimes);
   time('musicXml');
-  return { xml, info: { staves: staffs.length, staffSpace, stages } };
+  // The top staff of each line, in shares of the page, as the page was given.
+  const bounds = multiStaffs.map(({ staffs: [top] }) => {
+    const [left, upper] = toInputImage([top.minX, top.minY]);
+    const [right, lower] = toInputImage([top.maxX, top.maxY]);
+    return {
+      top: upper / image.height,
+      bottom: lower / image.height,
+      left: left / image.width,
+      right: right / image.width,
+    };
+  });
+  const lines = linesOf(bounds, lineStarts(xml), 0);
+  return { xml, info: { staves: staffs.length, staffSpace, stages, lines } };
 }
 
 /** The MusicXML of one page; inheritedTimes are the time signatures the previous page ends in. */
@@ -121,13 +136,16 @@ export async function runHomr(
   // Each page continues in the time signature the previous page ends in.
   let times: (TimeSignature | null)[] | null = null;
   let index = 0;
+  /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
+  let measures = 0;
   for await (const image of images) {
     const started = performance.now();
-    let info: PageInfo = { staves: 0, staffSpace: 0, stages: {} };
+    let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [] };
     try {
       const page = await readPage(image, models, times);
       pages.push(page.xml);
-      info = page.info;
+      info = { ...page.info, lines: page.info.lines.map((line) => ({ ...line, measure: line.measure + measures })) };
+      measures += countMeasures(page.xml);
       times = lastTimeSignatures(page.xml);
     } catch (error) {
       if (!(error instanceof NoStaffDetectedError)) throw error;

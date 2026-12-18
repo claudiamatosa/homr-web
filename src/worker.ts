@@ -1,12 +1,13 @@
 /** The library's module worker: OpenCV.js, the models and the reading all live here, off the page's thread. */
 import { ReadError } from './errors.ts';
 import { type Cv, loadCv, setCvLoader } from './homr/cv.ts';
+import type { TextItem } from './homr/layout.ts';
 import { MODEL_NAMES, type ModelName, type Models, modelsFromSessions } from './homr/models.ts';
 import { createSession, freeBuffer, type Provider, type Session, setOrt } from './homr/onnx.ts';
 import { NoStaffDetectedError, runHomr } from './homr/processImage.ts';
 import { serialize } from './homr/xml.ts';
 import { countPages, drawPages, LIMITS } from './pages.ts';
-import type { DrawnPageMessage, FromWorker, PageResult, Providers, ToWorker, Warning } from './protocol.ts';
+import type { DrawnPageMessage, FromWorker, PageLayout, PageResult, Providers, ToWorker, Warning } from './protocol.ts';
 
 interface Scope {
   postMessage(message: FromWorker, transfer?: Transferable[]): void;
@@ -86,12 +87,13 @@ async function read(id: number, files: Blob[]) {
     if (blob.size > LIMITS.fileBytes) throw new ReadError('too-large', `File ${index + 1} is larger than 200 MB`);
   const total = await countPages(files);
   if (total > LIMITS.pages) throw new ReadError('too-large', `More than ${LIMITS.pages} pages`);
-  const drawn: { file: number; page: number }[] = [];
+  const drawn: { file: number; page: number; text: TextItem[] }[] = [];
   const pages: PageResult[] = [];
+  const layout: PageLayout[] = [];
   const warnings: Warning[] = [];
   async function* images() {
-    for await (const { file, page, image, scaledFrom } of drawPages(files, { assets })) {
-      drawn.push({ file, page });
+    for await (const { file, page, image, scaledFrom, text = [] } of drawPages(files, { assets })) {
+      drawn.push({ file, page, text });
       if (scaledFrom)
         warnings.push({ kind: 'scaled-down', file, page, from: scaledFrom, to: [image.width, image.height] });
       yield image;
@@ -100,9 +102,10 @@ async function read(id: number, files: Blob[]) {
   let xml: Awaited<ReturnType<typeof runHomr>>;
   try {
     xml = await runHomr(images(), models, {
-      onPage: (index, seconds, { staves, staffSpace, stages }) => {
-        const { file, page } = drawn[index];
+      onPage: (index, seconds, { staves, staffSpace, stages, lines }) => {
+        const { file, page, text } = drawn[index];
         pages.push({ file, page, staves, seconds, ...(timings ? { stages } : {}) });
+        if (staves > 0) layout.push({ file, page, lines, text });
         if (staves === 0) warnings.push({ kind: 'empty-page', file, page });
         else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
         scope.postMessage({ type: 'progress', id, step: 'pages', done: index + 1, total });
@@ -115,7 +118,7 @@ async function read(id: number, files: Blob[]) {
   scope.postMessage({
     type: 'result',
     id,
-    result: { musicXml: serialize(xml, { declaration: true }), pages, warnings },
+    result: { musicXml: serialize(xml, { declaration: true }), pages, warnings, layout },
   });
 }
 
