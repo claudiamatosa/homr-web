@@ -1,3 +1,4 @@
+import type { Image } from './image.ts';
 import type { Element } from './xml.ts';
 
 /** Where a line of music is on its page, as shares of the page from its top left, with the first measure on it. */
@@ -66,5 +67,60 @@ export function textItemsOf(items: unknown[], viewport: Viewport): TextItem[] {
         height: height / viewport.height,
       },
     ];
+  });
+}
+
+/** The part of a picture page above a line of music, where its heading would be printed, for text recognition. */
+export interface Strip {
+  /** The measure that starts the line below. */
+  measure: number;
+  /** Where the strip is, as shares of the page from its top. It spans the whole width. */
+  top: number;
+  bottom: number;
+  /** RGBA, as ImageData has it. */
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+/** A line that starts this much further in than the usual line of its page, in page widths, is indented. */
+const INDENT = 0.01;
+/** A line with this much more space above it than usual, in stave heights, may start something new. */
+const MORE_SPACE = 0.5;
+/** Text recognition reads headings well at this width; wider strips take longer for nothing. */
+const WIDEST = 2000;
+
+const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+
+/**
+ * The strips above the lines of a page where a title or a heading may be: above the first line, an indented line and
+ * a line with more space above it than the others. Each runs from the line above, or the top of the page.
+ */
+export function stripsOf(image: Image, lines: LineLayout[]): Strip[] {
+  const usualLeft = middle(lines.map(({ left }) => left));
+  const usualGap = middle(lines.slice(1).map((line, i) => line.top - lines[i].bottom));
+  const step = Math.ceil(image.width / WIDEST);
+  return lines.flatMap((line, i) => {
+    const top = i === 0 ? 0 : lines[i - 1].bottom;
+    const isApart = i > 0 && lines.length > 2 && line.top - top - usualGap >= MORE_SPACE * (line.bottom - line.top);
+    if (i > 0 && !isApart && line.left - usualLeft <= INDENT) return [];
+    const from = Math.round(top * image.height);
+    const to = Math.round(line.top * image.height);
+    if (to <= from) return [];
+    const width = Math.ceil(image.width / step);
+    const height = Math.ceil((to - from) / step);
+    const data = new Uint8ClampedArray(width * height * 4);
+    const { channels } = image;
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const at = ((from + y * step) * image.width + x * step) * channels;
+        const to = (y * width + x) * 4;
+        // BGR to RGB; a grey picture has one channel.
+        data[to] = image.data[at + (channels === 3 ? 2 : 0)];
+        data[to + 1] = image.data[at + (channels === 3 ? 1 : 0)];
+        data[to + 2] = image.data[at];
+        data[to + 3] = 255;
+      }
+    return [{ measure: line.measure, top, bottom: line.top, width, height, data }];
   });
 }

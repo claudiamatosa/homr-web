@@ -1,6 +1,49 @@
 import { expect, test } from 'vitest';
-import { countMeasures, lineStarts, linesOf, textItemsOf } from './layout.ts';
+import type { Image } from './image.ts';
+import { countMeasures, type LineLayout, lineStarts, linesOf, stripsOf, textItemsOf } from './layout.ts';
 import { Element, subElement } from './xml.ts';
+
+/** A page in BGR whose every pixel is blue = its row, green = 1 and red = 2, to check where strips come from. */
+function rows(width: number, height: number): Image {
+  const data = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set([y, 1, 2], (y * width + x) * 3);
+  return { width, height, channels: 3, data };
+}
+const line = (measure: number, top: number, left = 0.05): LineLayout => ({
+  measure,
+  top,
+  bottom: top + 0.05,
+  left,
+  right: 0.95,
+});
+
+test('cuts out the space above the first line, an indented line and a line with more space above it', () => {
+  const lines = [line(0, 0.1), line(3, 0.25), line(6, 0.4, 0.15), line(9, 0.55), line(12, 0.8)];
+  const strips = stripsOf(rows(100, 200), lines);
+  const round = (share: number) => Math.round(share * 1000) / 1000;
+  expect(strips.map(({ measure, top, bottom }) => [measure, round(top), round(bottom)])).toEqual([
+    [0, 0, 0.1],
+    [6, 0.3, 0.4],
+    [12, 0.6, 0.8],
+  ]);
+  const [first, indented] = strips;
+  expect([first.width, first.height, first.data.length]).toEqual([100, 20, 100 * 20 * 4]);
+  // RGBA, as ImageData has it, from the top of the strip down.
+  expect([...first.data.subarray(0, 4)]).toEqual([2, 1, 0, 255]);
+  expect([...indented.data.subarray(0, 4)]).toEqual([2, 1, 60, 255]);
+  expect(indented.data[(19 * 100 + 50) * 4 + 2]).toBe(79);
+});
+
+test('makes strips of a large picture smaller, and reads grey pictures too', () => {
+  const [strip] = stripsOf(rows(4000, 10), [line(0, 0.5)]);
+  expect([strip.width, strip.height]).toEqual([2000, 3]);
+  const grey: Image = { width: 10, height: 10, channels: 1, data: new Uint8Array(100).fill(200) };
+  expect([...stripsOf(grey, [line(0, 0.5)])[0].data.subarray(0, 4)]).toEqual([200, 200, 200, 255]);
+});
+
+test('gives no strip for a line with no room above it', () => {
+  expect(stripsOf(rows(100, 200), [line(0, 0)])).toEqual([]);
+});
 
 /** A page of MusicXML whose first part has a new line of music at the given measures, counted from 0. */
 function page(measures: number, newLines: number[]) {

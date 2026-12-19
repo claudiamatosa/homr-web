@@ -1,7 +1,8 @@
 /** The library's module worker: OpenCV.js, the models and the reading all live here, off the page's thread. */
 import { ReadError } from './errors.ts';
 import { type Cv, loadCv, setCvLoader } from './homr/cv.ts';
-import type { TextItem } from './homr/layout.ts';
+import type { Image } from './homr/image.ts';
+import { type Strip, stripsOf, type TextItem } from './homr/layout.ts';
 import { MODEL_NAMES, type ModelName, type Models, modelsFromSessions } from './homr/models.ts';
 import { createSession, freeBuffer, type Provider, type Session, setOrt } from './homr/onnx.ts';
 import { NoStaffDetectedError, runHomr } from './homr/processImage.ts';
@@ -91,9 +92,12 @@ async function read(id: number, files: Blob[]) {
   const pages: PageResult[] = [];
   const layout: PageLayout[] = [];
   const warnings: Warning[] = [];
+  /** The page being read: only one is kept, for cutting out its strips once its lines are known. */
+  let current: Image | undefined;
   async function* images() {
     for await (const { file, page, image, scaledFrom, text = [] } of drawPages(files, { assets })) {
       drawn.push({ file, page, text });
+      current = image;
       if (scaledFrom)
         warnings.push({ kind: 'scaled-down', file, page, from: scaledFrom, to: [image.width, image.height] });
       yield image;
@@ -105,7 +109,10 @@ async function read(id: number, files: Blob[]) {
       onPage: (index, seconds, { staves, staffSpace, stages, lines }) => {
         const { file, page, text } = drawn[index];
         pages.push({ file, page, staves, seconds, ...(timings ? { stages } : {}) });
-        if (staves > 0) layout.push({ file, page, lines, text });
+        // Pictures and scans have no words: the strips where headings may be are read by the page instead.
+        const strips = staves > 0 && !text.length && current ? stripsOf(current, lines) : undefined;
+        current = undefined;
+        if (staves > 0) layout.push({ file, page, lines, text, ...(strips && { strips }) });
         if (staves === 0) warnings.push({ kind: 'empty-page', file, page });
         else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
         scope.postMessage({ type: 'progress', id, step: 'pages', done: index + 1, total });
@@ -115,11 +122,10 @@ async function read(id: number, files: Blob[]) {
     if (error instanceof NoStaffDetectedError) throw new ReadError('no-music', 'No staffs were found on any page');
     throw error;
   }
-  scope.postMessage({
-    type: 'result',
-    id,
-    result: { musicXml: serialize(xml, { declaration: true }), pages, warnings, layout },
-  });
+  scope.postMessage(
+    { type: 'result', id, result: { musicXml: serialize(xml, { declaration: true }), pages, warnings, layout } },
+    layout.flatMap(({ strips = [] }: { strips?: Strip[] }) => strips.map(({ data }) => data.buffer as ArrayBuffer)),
+  );
 }
 
 /** Errors from WebAssembly that mean memory ran out, which a phone may meet. */

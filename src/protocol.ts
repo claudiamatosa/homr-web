@@ -1,5 +1,5 @@
 import type { ReadErrorKind } from './errors.ts';
-import type { LineLayout, TextItem } from './homr/layout.ts';
+import type { LineLayout, Strip, TextItem } from './homr/layout.ts';
 import type { ModelName } from './homr/models.ts';
 import type { Stage } from './homr/processImage.ts';
 
@@ -34,6 +34,8 @@ export interface PageLayout {
   lines: LineLayout[];
   /** The words of a PDF page; empty for pictures and scans. */
   text: TextItem[];
+  /** For pages without words: the parts of the page where a title or a heading may be, for text recognition. */
+  strips?: Strip[];
 }
 
 export interface ReadResult {

@@ -36,6 +36,19 @@ test('reads two-pages/score.pdf as homr does', async ({ page }) => {
   await expect.poll(() => page.workers().length).toBe(0);
 });
 
+test('gives strips above the first line of each picture page, and none for a PDF with words', async ({ page }) => {
+  const strips = (outcome: Outcome) =>
+    (outcome.result as unknown as { layout: { strips?: { top: number; width: number; height: number }[] }[] }).layout;
+  const pictures = strips(await read(page, pngs));
+  expect(pictures).toHaveLength(2);
+  for (const { strips } of pictures) {
+    expect(strips?.[0]).toMatchObject({ top: 0 });
+    expect(strips![0].width * strips![0].height).toBeGreaterThan(0);
+  }
+  const pdf = strips(await read(page, ['/corpus/pieces/two-pages/score.pdf']));
+  expect(pdf.every((p) => p.strips === undefined)).toBe(true);
+});
+
 test('warns about a blank page and reads the rest', async ({ page }) => {
   const { result } = await read(page, [pngs[0], { white: true }, pngs[1]]);
   expect(result!.warnings).toEqual([{ kind: 'empty-page', file: 2, page: 1 }]);
