@@ -106,7 +106,7 @@ async function read(id: number, files: Blob[]) {
   let xml: Awaited<ReturnType<typeof runHomr>>;
   try {
     xml = await runHomr(images(), models, {
-      onPage: (index, seconds, { staves, staffSpace, stages, lines }) => {
+      onPage: (index, seconds, { staves, staffSpace, stages, lines, quarters }) => {
         const { file, page, text } = drawn[index];
         pages.push({ file, page, staves, seconds, ...(timings ? { stages } : {}) });
         // Pictures and scans have no words: the strips where headings may be are read by the page instead.
@@ -115,7 +115,7 @@ async function read(id: number, files: Blob[]) {
         if (staves > 0) layout.push({ file, page, lines, text, ...(strips && { strips }) });
         if (staves === 0) warnings.push({ kind: 'empty-page', file, page });
         else if (staffSpace < LOW_RESOLUTION) warnings.push({ kind: 'low-resolution', file, page, staffSpace });
-        scope.postMessage({ type: 'progress', id, step: 'pages', done: index + 1, total });
+        scope.postMessage({ type: 'progress', id, step: 'pages', done: index + 1, total, quarters });
       },
     });
   } catch (error) {

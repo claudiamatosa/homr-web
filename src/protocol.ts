@@ -81,6 +81,6 @@ export type FromWorker =
   | { type: 'smoke'; cv: boolean; session: boolean }
   | { type: 'pages'; pages: DrawnPageMessage[] }
   | { type: 'loaded'; name: ModelName }
-  | { type: 'progress'; id: number; step: 'pages'; done: number; total: number }
+  | { type: 'progress'; id: number; step: 'pages'; done: number; total: number; quarters: number }
   | { type: 'result'; id: number; result: ReadResult }
   | { type: 'error'; id: number | null; message: string; kind?: ReadErrorKind; page?: number };

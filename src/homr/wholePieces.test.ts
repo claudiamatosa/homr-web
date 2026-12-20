@@ -7,7 +7,7 @@ import { loadRecording, recordedPages } from '../../test/recordings.ts';
 import { differences, musicOf } from '../../test/sameMusic.ts';
 import { heapBytes, liveCount, loadCv } from './cv.ts';
 import type { Image } from './image.ts';
-import { lineStarts } from './layout.ts';
+import { countQuarters, lineStarts } from './layout.ts';
 import { createModels, type Models } from './models.ts';
 import type { NdArray } from './ndarray.ts';
 import { NoStaffDetectedError, type PageInfo, runHomr } from './processImage.ts';
@@ -86,6 +86,10 @@ describe.skipIf(pages.length === 0 || !haveModels())('whole pieces', () => {
       const starts = [...new Set([...lineStarts(xml), ...pageStarts])].sort((a, b) => a - b);
       expect(lines.map((line) => line.measure)).toEqual(starts);
       expect(pageStarts[1]).toBeGreaterThan(0);
+      // The length read so far grows with each page, and ends at the length of the whole piece.
+      expect(pages[0].quarters).toBeGreaterThan(0);
+      expect(pages[1].quarters).toBeGreaterThan(pages[0].quarters);
+      expect(pages[1].quarters).toBe(countQuarters(xml, null));
       for (const page of pages) {
         expect(page.lines.map((line) => line.top)).toEqual(
           [...page.lines.map((line) => line.top)].sort((a, b) => a - b),

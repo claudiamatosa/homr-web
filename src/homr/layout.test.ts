@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Image } from './image.ts';
-import { countMeasures, type LineLayout, lineStarts, linesOf, stripsOf, textItemsOf } from './layout.ts';
+import { countMeasures, countQuarters, type LineLayout, lineStarts, linesOf, stripsOf, textItemsOf } from './layout.ts';
 import { Element, subElement } from './xml.ts';
 
 /** A page in BGR whose every pixel is blue = its row, green = 1 and red = 2, to check where strips come from. */
@@ -97,4 +97,39 @@ test('gives the text of a PDF page with its place as shares of the page, from th
   expect(title.top).toBeCloseTo((100 - 24) / 800);
   expect(title.width).toBeCloseTo(0.2);
   expect(title.height).toBeCloseTo(24 / 800);
+});
+
+/** A page whose first part has a measure for each entry: a time signature that starts there, or null. */
+function timed(measures: ([string, string] | null)[]): Element {
+  const root = new Element('score-partwise');
+  const part = subElement(root, 'part', { id: 'P1' });
+  for (const time of measures) {
+    const measure = subElement(part, 'measure');
+    if (!time) continue;
+    const signature = subElement(subElement(measure, 'attributes'), 'time');
+    subElement(signature, 'beats').text = time[0];
+    subElement(signature, 'beat-type').text = time[1];
+  }
+  return root;
+}
+
+test('counts the quarter notes of a page from its time signatures', () => {
+  expect(countQuarters(timed([['3', '4'], null, null]), null)).toBe(9);
+  expect(
+    countQuarters(
+      timed([
+        ['2', '4'],
+        ['3', '4'],
+      ]),
+      null,
+    ),
+  ).toBe(5);
+});
+
+test('counts a page in the time signature it carries from the page before', () => {
+  expect(countQuarters(timed([null, null]), [['6', '8']])).toBe(6);
+});
+
+test('counts a page in 4/4 when no time signature is known', () => {
+  expect(countQuarters(timed([null, null]), null)).toBe(8);
 });

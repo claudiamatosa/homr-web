@@ -10,6 +10,8 @@ export interface Progress {
   step: 'models' | 'pages';
   done: number;
   total: number;
+  /** On pages steps: how long the music read so far is, in quarter notes, from its time signatures. */
+  quarters?: number;
 }
 
 export interface ReaderOptions {
@@ -168,7 +170,7 @@ export async function createReader(
             () => current.worker.postMessage({ type: 'read', id, files }),
             (data, done, fail) => {
               if (data.type === 'progress' && data.id === id)
-                onProgress?.({ step: 'pages', done: data.done, total: data.total });
+                onProgress?.({ step: 'pages', done: data.done, total: data.total, quarters: data.quarters });
               else if (data.type === 'result' && data.id === id) done(data.result);
               else if (data.type === 'error' && (data.id === id || data.id === null)) fail(asError(data));
             },

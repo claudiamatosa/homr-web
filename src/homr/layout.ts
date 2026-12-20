@@ -1,4 +1,5 @@
 import type { Image } from './image.ts';
+import type { TimeSignature } from './musicXml/tokens.ts';
 import type { Element } from './xml.ts';
 
 /** Where a line of music is on its page, as shares of the page from its top left, with the first measure on it. */
@@ -26,6 +27,22 @@ const measuresOf = (page: Element) => page.find('part')?.findall('measure') ?? [
 
 /** How many measures the first part of a page has. */
 export const countMeasures = (page: Element) => measuresOf(page).length;
+
+/**
+ * How long the first part of a page is, in quarter notes, from its time signatures: enough to tell how long a piece
+ * is before all of it has been read. `carried` is what the page before ended in; 4/4 when nothing is known.
+ */
+export function countQuarters(page: Element, carried: (TimeSignature | null)[] | null): number {
+  const [beats, beatType] = carried?.[0] ?? ['4', '4'];
+  let quarters = (Number(beats) * 4) / Number(beatType) || 4;
+  let total = 0;
+  for (const measure of measuresOf(page)) {
+    const time = measure.find('attributes')?.find('time');
+    if (time) quarters = (Number(time.findtext('beats')) * 4) / Number(time.findtext('beat-type')) || quarters;
+    total += quarters;
+  }
+  return total;
+}
 
 /** The measures of the first part where a line starts, counted from 0 on the page, the first one included. */
 export function lineStarts(page: Element): number[] {

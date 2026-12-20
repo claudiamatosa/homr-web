@@ -125,10 +125,10 @@ test('passes on progress and typed errors from a read', async () => {
   const reading = r.read([new Blob(['x'])]);
   await vi.waitFor(() => expect(lastRead(FakeWorker.all[0])).toBeDefined());
   const { id } = lastRead(FakeWorker.all[0]);
-  FakeWorker.all[0].answer({ type: 'progress', id, step: 'pages', done: 1, total: 2 });
+  FakeWorker.all[0].answer({ type: 'progress', id, step: 'pages', done: 1, total: 2, quarters: 12 });
   FakeWorker.all[0].answer({ type: 'error', id, kind: 'no-music', message: 'No staffs found on any page' });
   await expect(reading).rejects.toMatchObject({ kind: 'no-music' });
-  expect(progress.at(-1)).toEqual({ step: 'pages', done: 1, total: 2 });
+  expect(progress.at(-1)).toEqual({ step: 'pages', done: 1, total: 2, quarters: 12 });
 });
 
 test('ends a read when the reader is closed during it', async () => {

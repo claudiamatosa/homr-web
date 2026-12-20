@@ -4,7 +4,7 @@
 import { autocropWithOffset } from './autocrop.ts';
 import { applyClahe } from './colorAdjust.ts';
 import type { Image } from './image.ts';
-import { countMeasures, type LineLayout, lineStarts, linesOf } from './layout.ts';
+import { countMeasures, countQuarters, type LineLayout, lineStarts, linesOf } from './layout.ts';
 import { InputPredictions } from './model.ts';
 import type { Models } from './models.ts';
 import { generateXml, lastTimeSignatures, type TimeSignature } from './musicXmlGenerator.ts';
@@ -73,6 +73,8 @@ export interface PageInfo {
   stages: Partial<Record<Stage, number>>;
   /** Where each line of music is on the page, from top to bottom, with the measure that starts it. */
   lines: LineLayout[];
+  /** How long the music of this page and the pages before is, in quarter notes. */
+  quarters: number;
 }
 
 /** One page's MusicXML and what was found on it. */
@@ -80,7 +82,7 @@ export async function readPage(
   image: Image,
   models: Models,
   inheritedTimes: (TimeSignature | null)[] | null = null,
-): Promise<{ xml: Element; info: PageInfo }> {
+): Promise<{ xml: Element; info: Omit<PageInfo, 'quarters'> }> {
   const stages: Partial<Record<Stage, number>> = {};
   const time = timer(stages);
   const [predictions, toInputImage] = await predictionsOf(image, models, time);
@@ -138,13 +140,20 @@ export async function runHomr(
   let index = 0;
   /** Measures on the pages before, so that lines count measures through the piece, as the joined pages do. */
   let measures = 0;
+  /** The length of the music so far, so that the page can tell a piece is too long before it has all been read. */
+  let quarters = 0;
   for await (const image of images) {
     const started = performance.now();
-    let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [] };
+    let info: PageInfo = { staves: 0, staffSpace: 0, stages: {}, lines: [], quarters };
     try {
       const page = await readPage(image, models, times);
       pages.push(page.xml);
-      info = { ...page.info, lines: page.info.lines.map((line) => ({ ...line, measure: line.measure + measures })) };
+      quarters += countQuarters(page.xml, times);
+      info = {
+        ...page.info,
+        lines: page.info.lines.map((line) => ({ ...line, measure: line.measure + measures })),
+        quarters,
+      };
       measures += countMeasures(page.xml);
       times = lastTimeSignatures(page.xml);
     } catch (error) {
