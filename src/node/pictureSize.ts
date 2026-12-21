@@ -35,8 +35,16 @@ function jpeg(b: Uint8Array): Size | null {
     if (marker === 0xd9 || marker === 0xda) return null;
     const isFrame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
     if (isFrame) return at + 8 < b.length ? [u16be(b, at + 7), u16be(b, at + 5)] : null;
+    // Only segments every decoder skips the same way: tables, restart interval, comments and application data.
+    const isSkipped =
+      marker === 0xc4 ||
+      marker === 0xcc ||
+      marker === 0xdb ||
+      marker === 0xdd ||
+      marker === 0xfe ||
+      marker >> 4 === 0xe;
     const length = u16be(b, at + 2);
-    if (length < 2) return null;
+    if (!isSkipped || length < 2) return null;
     at += 2 + length;
   }
   return null;
