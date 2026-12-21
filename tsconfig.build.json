@@ -5,7 +5,8 @@
     "outDir": "dist",
     "rootDir": "src",
     "declaration": true,
-    "types": []
+    // src/node is the entry for Node, and uses its modules.
+    "types": ["node"]
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]

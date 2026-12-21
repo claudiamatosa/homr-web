@@ -1,0 +1,129 @@
+import { readFileSync } from 'node:fs';
+import { createCanvas } from '@napi-rs/canvas';
+import { expect, test } from 'vitest';
+import { ReadError } from '../errors.ts';
+import type { DrawnPage } from '../pages.ts';
+import { countPages, drawPages } from './pages.ts';
+
+/** A picture with a black square in its top left corner. */
+function picture(width: number, height: number, type: 'image/png' | 'image/jpeg' | 'image/webp') {
+  const canvas = createCanvas(width, height);
+  const context = canvas.getContext('2d');
+  context.fillStyle = 'white';
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = 'black';
+  context.fillRect(0, 0, 40, 40);
+  return new Blob([new Uint8Array(canvas.toBuffer(type as 'image/png'))]);
+}
+
+/** A JPEG that says it must be turned a quarter clockwise to be shown: orientation 6 in EXIF. */
+async function turned(blob: Blob) {
+  const jpeg = new Uint8Array(await blob.arrayBuffer());
+  // biome-ignore format: one row for each part of the segment.
+  const exif = Uint8Array.of(
+    0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+    0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08,
+    0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00,
+  );
+  return new Blob([jpeg.subarray(0, 2), exif, jpeg.subarray(2)]);
+}
+
+const all = async (pages: AsyncGenerator<DrawnPage>) => {
+  const drawn: DrawnPage[] = [];
+  for await (const page of pages) drawn.push(page);
+  return drawn;
+};
+/** Whether the pixel is dark: pages are BGR. */
+const isDark = ({ image }: DrawnPage, x: number, y: number) => image.data[(y * image.width + x) * 3] < 128;
+const failure = async (pages: AsyncGenerator<DrawnPage>) =>
+  all(pages).then(
+    () => undefined,
+    (error) => error,
+  );
+const pdf = () => new Blob([readFileSync('corpus/pieces/two-pages/score.pdf')]);
+
+test.each(['image/png', 'image/jpeg', 'image/webp'] as const)('draws a %s picture as it is', async (type) => {
+  const [page] = await all(drawPages([picture(300, 200, type)]));
+  expect(page).toMatchObject({ file: 1, page: 1, image: { width: 300, height: 200, channels: 3 } });
+  expect(page.scaledFrom).toBeUndefined();
+  expect(isDark(page, 10, 10)).toBe(true);
+  expect(isDark(page, 290, 10)).toBe(false);
+});
+
+test('turns a photo the way it says it was taken, as a browser does', async () => {
+  const [page] = await all(drawPages([await turned(picture(300, 200, 'image/jpeg'))]));
+  expect(page.image).toMatchObject({ width: 200, height: 300 });
+  expect(isDark(page, 190, 10)).toBe(true);
+  expect(isDark(page, 10, 10)).toBe(false);
+});
+
+test('draws a picture that is too wide smaller, and says so', async () => {
+  const [page] = await all(drawPages([picture(9600, 100, 'image/png')]));
+  expect(page.image).toMatchObject({ width: 4800, height: 50 });
+  expect(page.scaledFrom).toEqual([9600, 100]);
+});
+
+test('draws each page of a PDF at 300 dpi, with its words', async () => {
+  const pages = await all(drawPages([pdf()]));
+  expect(pages.map(({ file, page }) => [file, page])).toEqual([
+    [1, 1],
+    [1, 2],
+  ]);
+  // The page is 596 by 843 points, and a point is 1/72 of an inch: the size a browser draws it at too.
+  expect(pages[0].image).toMatchObject({ width: 2483, height: 3512, channels: 3 });
+  expect(pages[0].text?.length).toBeGreaterThan(0);
+  expect(pages[0].text?.every(({ left, top }) => left >= 0 && left <= 1 && top >= 0 && top <= 1)).toBe(true);
+});
+
+test('counts files and pages in order', async () => {
+  const files = [picture(100, 100, 'image/png'), pdf(), picture(100, 100, 'image/jpeg')];
+  expect(await countPages(files)).toBe(4);
+  expect((await all(drawPages(files))).map(({ file, page }) => [file, page])).toEqual([
+    [1, 1],
+    [2, 1],
+    [2, 2],
+    [3, 1],
+  ]);
+});
+
+test('refuses a file of another kind, whatever its name', async () => {
+  const error = await failure(drawPages([new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'])]));
+  expect(error).toBeInstanceOf(ReadError);
+  expect(error).toMatchObject({ kind: 'unreadable', page: 1 });
+});
+
+test.each([
+  ['an empty file', new Blob([])],
+  ['a PDF that stops after its first bytes', new Blob(['%PDF-1.4\n1 0 obj\n<< /Type /Catalog'])],
+  [
+    'a picture that stops after its first bytes',
+    new Blob([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0)]),
+  ],
+])('refuses %s', async (_, blob) => {
+  expect(await failure(drawPages([blob]))).toMatchObject({ name: 'ReadError', kind: 'unreadable' });
+});
+
+test('counts a file that cannot be opened as one page', async () => {
+  expect(await countPages([new Blob(['%PDF-1.4 broken']), new Blob(['text'])])).toBe(2);
+});
+
+test('refuses more than 200 files before drawing any', async () => {
+  const one = picture(10, 10, 'image/png');
+  expect(await failure(drawPages(Array.from({ length: 201 }, () => one)))).toMatchObject({ kind: 'too-large' });
+});
+
+test('refuses a picture of more than 100 megapixels', async () => {
+  expect(await failure(drawPages([picture(10_001, 10_000, 'image/png')]))).toMatchObject({
+    kind: 'too-large',
+    page: 1,
+  });
+});
+
+test('stops between pages when asked to', async () => {
+  const stop = new AbortController();
+  const pages = drawPages([pdf()], { signal: stop.signal });
+  await pages.next();
+  stop.abort();
+  await expect(pages.next()).rejects.toMatchObject({ name: 'AbortError' });
+});

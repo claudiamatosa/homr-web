@@ -16,7 +16,8 @@ function runtime(): typeof Ort {
   return ort;
 }
 
-export type Provider = 'webgpu' | 'wasm';
+/** `cpu` is the processor in onnxruntime-node, where there is no WebAssembly build. */
+export type Provider = 'webgpu' | 'wasm' | 'cpu';
 export interface Tensor {
   data: Float32Array | Uint16Array | Int32Array | BigInt64Array | Uint8Array;
   dims: readonly number[];

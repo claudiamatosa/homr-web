@@ -1,0 +1,48 @@
+/** homr-web in Node: the same reader as in a browser, with the reading in a thread on the processor. */
+import { Worker } from 'node:worker_threads';
+import type { FromWorker } from '../protocol.ts';
+import { createReader as createReaderWith, type Reader, type ReaderOptions, type WorkerLike } from '../reader.ts';
+
+export { ReadError, type ReadErrorKind } from '../errors.ts';
+export type { LineLayout, Strip, TextItem } from '../homr/layout.ts';
+export { MODELS, type Model } from '../manifest.ts';
+export type { PageLayout, PageResult, ReadResult, Warning } from '../protocol.ts';
+export type { Progress, Reader } from '../reader.ts';
+
+/** In Node there is no graphics card to choose, and PDF.js reads its assets from its own package. */
+export type NodeReaderOptions = Omit<ReaderOptions, 'providers' | 'assets'>;
+
+/** Built, this file is index.js beside worker.js. Run from the sources, as tests may, both end in .ts. */
+const workerFile = () => new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url);
+
+/** A thread, seen as the web worker that the reader expects. */
+export function threadAsWorker(thread: Worker): WorkerLike {
+  const failed: ((event: ErrorEvent) => void)[] = [];
+  const fail = (message: string) => {
+    for (const listener of failed) listener({ message, preventDefault() {} } as ErrorEvent);
+  };
+  let ended = false;
+  thread.on('error', (error) => fail(error instanceof Error ? error.message : String(error)));
+  // A thread that ends without being asked to ran out of memory or was stopped from inside.
+  thread.on('exit', (code) => {
+    if (!ended) fail(`The worker ended with code ${code}`);
+  });
+  return {
+    postMessage: (message, transfer = []) => thread.postMessage(message, transfer as never),
+    addEventListener(type: 'message' | 'error', listener: (event: never) => void) {
+      if (type === 'error') failed.push(listener as (event: ErrorEvent) => void);
+      else thread.on('message', (data: FromWorker) => (listener as (event: { data: FromWorker }) => void)({ data }));
+    },
+    terminate() {
+      ended = true;
+      void thread.terminate();
+    },
+  };
+}
+
+/**
+ * Starts a thread and gives it the models. `loadModel` returns the bytes of each model in `MODELS`: the library
+ * downloads nothing. Read with `reader.read(blobs)`, and end the thread with `reader.close()`, which frees the models.
+ */
+export const createReader = (options: NodeReaderOptions): Promise<Reader> =>
+  createReaderWith(options, () => threadAsWorker(new Worker(workerFile())));

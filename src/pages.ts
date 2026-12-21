@@ -18,7 +18,8 @@ export const LIMITS = {
   /** A picture with more pixels than this is refused rather than decoded. */
   sourcePixels: 100e6,
 };
-const DPI = 300;
+/** The resolution PDF pages are drawn at, as homr's reference pages were. */
+export const DPI = 300;
 
 export interface DrawnPage {
   /** Which file, counting from 1. */
@@ -39,7 +40,7 @@ interface Options {
 }
 
 /** The size that fits within LIMITS.longSide, and whether it had to be scaled. */
-function fitted(width: number, height: number): [number, number, boolean] {
+export function fitted(width: number, height: number): [number, number, boolean] {
   const longest = Math.max(width, height);
   if (longest <= LIMITS.longSide) return [width, height, false];
   const scale = LIMITS.longSide / longest;

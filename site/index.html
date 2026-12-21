@@ -28,6 +28,7 @@
           <li><a href="#api">API</a></li>
           <li><a href="#models">Models</a></li>
           <li><a href="#serve">Serve the files</a></li>
+          <li><a href="#node">Use in Node</a></li>
           <li><a href="#limits">Speed and limits</a></li>
           <li><a href="#licence">Licence and credits</a></li>
         </ul>
@@ -118,6 +119,19 @@ Cross-Origin-Embedder-Policy: require-corp</code></pre>
         <h3>Security policy</h3>
         <p>The page can keep a strict Content Security Policy, with no <code>unsafe-eval</code>. OpenCV.js and onnxruntime-web build functions from text, so the worker needs it. Where the server can send headers, give the worker’s files a policy of their own:</p>
         <pre tabindex="0" role="region" aria-label="Security policy for the worker"><code>default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'</code></pre>
+
+        <h2 id="node">Use in Node</h2>
+        <p>The same reader runs on a server, in a thread, on the processor. Import it from <code>@claudiamatosa/homr-web/node</code>, and install the two libraries it needs there, which a browser project never downloads:</p>
+        <pre tabindex="0" role="region" aria-label="Install command for Node"><code>npm install --save-exact onnxruntime-node@1.31.1 @napi-rs/canvas@1.2.1</code></pre>
+        <pre tabindex="0" role="region" aria-label="Example: read a file in Node"><code><!-- example: examples/node.ts --></code></pre>
+        <ul>
+          <li><strong>Same results:</strong> the same pages give the same MusicXML as in a browser. The tests check this.</li>
+          <li><strong>Same API:</strong> <code>read</code>, <code>close</code>, progress, warnings, layout and <code>ReadError</code> are as above. There are no <code>providers</code> and <code>assets</code> options: there is no graphics card to choose, and PDF.js reads its files from its own package.</li>
+          <li><strong>Node:</strong> version 24.18.1 or later.</li>
+          <li><strong>Speed:</strong> about 11 seconds a page on a recent Mac.</li>
+          <li><strong>Memory:</strong> about 1.6 GB while reading. <code>close()</code> ends the thread and gives it back.</li>
+          <li><strong>Stopping:</strong> aborting the <code>signal</code> ends the thread at once. The next <code>read</code> starts a new one.</li>
+        </ul>
 
         <h2 id="limits">Speed and limits</h2>
         <ul>

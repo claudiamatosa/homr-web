@@ -49,6 +49,31 @@ try {
 - **Threads (optional, faster):** serve the page with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them, WebAssembly runs on one thread.
 - **Security policy:** the page itself can keep a strict policy with no `unsafe-eval`. The worker needs `'unsafe-eval'` and `'wasm-unsafe-eval'`, because OpenCV.js and onnxruntime-web build functions from text. Where the site can send headers, give the worker's files a policy of their own that allows those and `connect-src 'self'`. PDF.js, which reads the files, never builds code from text, and a test checks that.
 
+### In Node
+
+The same reader runs on a server, in a thread, on the processor:
+
+```sh
+npm install --save-exact onnxruntime-node@1.31.1 @napi-rs/canvas@1.2.1
+```
+
+```ts
+import { openAsBlob } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createReader } from '@claudiamatosa/homr-web/node';
+
+// MODELS, from the same import, lists each model with its address, size and SHA-256.
+const reader = await createReader({ loadModel: (model) => readFile(`models/${model.sha256}.onnx`) });
+const { musicXml } = await reader.read([await openAsBlob('score.pdf')]);
+reader.close();
+```
+
+- **Same results:** the same pages give the same MusicXML as in a browser, and the tests check this. `read`, `close`, progress, warnings, layout and `ReadError` are the same too.
+- **The two libraries** are optional peer dependencies, so a browser project never downloads them.
+- **No `providers` and `assets` options:** there is no graphics card to choose, and PDF.js reads its files from its own package.
+- **Speed and memory:** about 11 seconds a page on a recent Mac, and about 1.6 GB while reading. `close()` ends the thread and gives the memory back.
+- **Tests:** `npm run build`, then `npx vitest run src/node`. The ones that read music need the models in `.tmp/models-out`.
+
 ## Related
 
 [homr-web by jymen](https://github.com/jymen/homr-web), published on npm as `homr-web`, is another browser port of homr, of release 0.7.0. It reads one page image at a time, and also reads chord symbols, titles and tablature. This port follows homr's newer main branch (newer reading models, staff relations and number reading), reads multi-page PDFs as one piece, and is checked against homr step by step.

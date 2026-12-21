@@ -1,0 +1,45 @@
+/** The thread of homr-web in Node: OpenCV.js, the models and the reading all run here, off the thread of the server. */
+import { createRequire } from 'node:module';
+import { parentPort } from 'node:worker_threads';
+import * as ort from 'onnxruntime-node';
+import { type Cv, setCvLoader } from '../homr/cv.ts';
+import { createSession, setOrt } from '../homr/onnx.ts';
+import type { ToWorker } from '../protocol.ts';
+import { createReading } from '../reading.ts';
+import { countPages, drawPages } from './pages.ts';
+
+if (!parentPort) throw new Error('This file is the worker of homr-web: createReader starts it in a thread');
+const port = parentPort;
+
+const require = createRequire(import.meta.url);
+setCvLoader(() => {
+  const module = require('@techstark/opencv-js');
+  // OpenCV.js starts when its then() is called, and gives the ready module to it. The module has a then() of its own,
+  // so it is passed on wrapped, never as the value of a promise.
+  return new Promise((done) => module.then((cv: Cv) => done({ cv })));
+});
+// onnxruntime-node has the same sessions and tensors as onnxruntime-web, on the processor of the computer.
+setOrt(ort as unknown as Parameters<typeof setOrt>[0]);
+
+let timings = false;
+const reading = createReading({
+  post: (message, transfer = []) => port.postMessage(message, transfer as never),
+  createSession: (_name, bytes) => createSession(bytes, ['cpu']),
+  drawPages: (files) => drawPages(files),
+  countPages,
+  timings: () => timings,
+});
+
+port.on('message', async (data: ToWorker) => {
+  const id = data.type === 'read' ? data.id : null;
+  try {
+    if (data.type === 'init') timings = data.timings;
+    else if (data.type === 'model') {
+      await reading.loadModel(data.name, data.sha256, data.bytes);
+      port.postMessage({ type: 'loaded', name: data.name });
+    } else if (data.type === 'read') await reading.read(data.id, data.files);
+    else throw new Error(`The Node worker of homr-web has no "${data.type}" message`);
+  } catch (error) {
+    reading.reportError(error, id);
+  }
+});
