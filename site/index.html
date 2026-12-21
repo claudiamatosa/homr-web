@@ -124,6 +124,7 @@ Cross-Origin-Embedder-Policy: require-corp</code></pre>
         <p>The same reader runs on a server, in a thread, on the processor. Import it from <code>@claudiamatosa/homr-web/node</code>, and install the two libraries it needs there, which a browser project never downloads:</p>
         <pre tabindex="0" role="region" aria-label="Install command for Node"><code>npm install --save-exact onnxruntime-node@1.31.1 @napi-rs/canvas@1.2.1</code></pre>
         <pre tabindex="0" role="region" aria-label="Example: read a file in Node"><code><!-- example: examples/node.ts --></code></pre>
+        <p>Make each file as a <code>Blob</code> from the bytes of the file, as above. A <code>Blob</code> from <code>openAsBlob</code> reads from the disk and can’t be posted to a thread, so <code>read</code> fails with a <code>ReadError</code> of kind <code>unreadable</code>. The cost is that the whole file is held in memory while it is read.</p>
         <ul>
           <li><strong>Same results:</strong> the same pages give the same MusicXML as in a browser. The tests check this.</li>
           <li><strong>Same API:</strong> <code>read</code>, <code>close</code>, progress, warnings, layout and <code>ReadError</code> are as above. There are no <code>providers</code> and <code>assets</code> options: there is no graphics card to choose, and PDF.js reads its files from its own package.</li>

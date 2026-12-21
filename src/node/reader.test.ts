@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
@@ -94,6 +94,21 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
       const started = performance.now();
       await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
       expect(performance.now() - started).toBeLessThan(5000);
+      await expect(reader.read(blank())).rejects.toMatchObject({ kind: 'no-music' });
+    } finally {
+      reader.close();
+    }
+  });
+
+  test('fails on a Blob from openAsBlob, which a thread can not be sent, and reads the next file', async () => {
+    const reader = await entry.createReader({ loadModel });
+    try {
+      const file = await openAsBlob('corpus/pieces/two-pages/score.pdf');
+      await expect(reader.read(file)).rejects.toMatchObject({
+        name: 'ReadError',
+        kind: 'unreadable',
+        message: expect.stringContaining('new Blob([await readFile(path)])'),
+      });
       await expect(reader.read(blank())).rejects.toMatchObject({ kind: 'no-music' });
     } finally {
       reader.close();
