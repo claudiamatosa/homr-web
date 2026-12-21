@@ -1,5 +1,6 @@
 /** The test page: the browser tests call the functions it puts on window. */
 import { type FromWorker, startWorker } from '@claudiamatosa/homr-web';
+import { type ImagePlace, pdfWithImage } from '../../test/pdfs.ts';
 
 const fetchBytes = async (url: string) => {
   const response = await fetch(url);
@@ -98,7 +99,13 @@ Object.assign(window, {
   /** Draws files, answering only the sizes of the pages or the error. */
   async drawSizes(
     urls: string[],
-    extra: { emptyBlob?: boolean; textAsPdf?: boolean; copies?: number; bigPng?: [number, number] } = {},
+    extra: {
+      emptyBlob?: boolean;
+      textAsPdf?: boolean;
+      copies?: number;
+      bigPng?: [number, number];
+      pdfImage?: [number, number, ImagePlace];
+    } = {},
   ) {
     const files: Blob[] = [];
     for (const url of urls) files.push(await blobOf(url));
@@ -112,6 +119,7 @@ Object.assign(window, {
       context.fillRect(0, 0, ...extra.bigPng);
       files.push(await canvas.convertToBlob({ type: 'image/png' }));
     }
+    if (extra.pdfImage) files.push(new Blob([pdfWithImage(...extra.pdfImage)]));
     const { pages, error } = await drawInWorker(files);
     return pages ? { pages: pages.map(({ data: _, ...rest }) => rest) } : { error };
   },

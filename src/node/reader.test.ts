@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { haveModels, modelBytes } from '../../test/models.ts';
+import { pdfWithImage } from '../../test/pdfs.ts';
 import { loadCv } from '../homr/cv.ts';
 import { createModels } from '../homr/models.ts';
 import { runHomr } from '../homr/processImage.ts';
@@ -132,6 +133,21 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
     try {
       await expect(reader.read(blank())).rejects.toMatchObject({ name: 'ReadError', kind: 'no-music' });
       await expect(reader.read(new Blob(['not a page']))).rejects.toMatchObject({ kind: 'unreadable', page: 1 });
+    } finally {
+      reader.close();
+    }
+  });
+
+  test('fails on a PDF with an image of more than 100 megapixels, and reads the next file', async () => {
+    const reader = await entry.createReader({ loadModel });
+    try {
+      await expect(reader.read(new Blob([pdfWithImage(10_001, 10_000)]))).rejects.toMatchObject({
+        name: 'ReadError',
+        kind: 'too-large',
+        page: 1,
+        message: 'The picture is too large',
+      });
+      await expect(reader.read(blank())).rejects.toMatchObject({ kind: 'no-music' });
     } finally {
       reader.close();
     }

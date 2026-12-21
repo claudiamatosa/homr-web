@@ -7,6 +7,7 @@ import { ReadError } from './errors.ts';
 import { kindOf } from './fileKind.ts';
 import { bgr, type Image } from './homr/image.ts';
 import { type TextItem, textItemsOf } from './homr/layout.ts';
+import { removedImages, watchPdfWarnings } from './pdfWarnings.ts';
 
 export const LIMITS = {
   /** Bytes in one file. */
@@ -15,7 +16,10 @@ export const LIMITS = {
   pages: 200,
   /** The longest side a page is drawn at, in pixels; A4 at 300 dpi is 3508. */
   longSide: 4800,
-  /** A picture with more pixels than this is refused rather than decoded. */
+  /**
+   * A picture with more pixels than this is refused rather than decoded, and so is a PDF with an image of more pixels
+   * than this: an A3 page scanned at 600 dpi is about 70 million.
+   */
   sourcePixels: 100e6,
 };
 /** The resolution PDF pages are drawn at, as homr's reference pages were. */
@@ -84,8 +88,13 @@ async function* pdfPages(
   { assets, signal }: Options,
 ): AsyncGenerator<DrawnPage> {
   const { getDocument } = await loadPdfjs();
+  // Watched until the document is closed. Warnings other than those about removed images are still written to the
+  // console of the worker.
+  const stopWatching = watchPdfWarnings({ quiet: false });
   const task = getDocument({
     data: bytes,
+    // An image of more pixels is removed by PDF.js before it is decoded, with a warning that is counted below.
+    maxImageSize: LIMITS.sourcePixels,
     // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports may need standard fonts.
     wasmUrl: `${assets}wasm/`,
     cMapUrl: `${assets}cmaps/`,
@@ -99,7 +108,7 @@ async function* pdfPages(
   try {
     pdf = await task.promise;
   } catch (error) {
-    await task.destroy();
+    await task.destroy().finally(stopWatching);
     // A password, a broken file, or something that only starts like a PDF.
     throw new ReadError('unreadable', `This PDF can't be opened: ${(error as Error).message}`, first);
   }
@@ -114,6 +123,7 @@ async function* pdfPages(
       const [width, height, scaled] = fitted(...natural);
       if (scaled) viewport = page.getViewport({ scale: (DPI / 72) * (width / natural[0]) });
       const { canvas, context, pixels } = canvasOf(width, height);
+      const removed = removedImages();
       try {
         await page.render({
           canvas: canvas as unknown as HTMLCanvasElement,
@@ -123,13 +133,15 @@ async function* pdfPages(
       } catch (error) {
         throw new ReadError('unreadable', `Page ${n} can't be drawn: ${(error as Error).message}`, first + n - 1);
       }
+      // A page drawn without an image would be read as it is drawn: perhaps as a page without music.
+      if (removedImages() > removed) throw new ReadError('too-large', 'The picture is too large', first + n - 1);
       const image = pixels();
       const text = textItemsOf((await page.getTextContent()).items, viewport);
       page.cleanup();
       yield { file, page: n, image, text, ...(scaled ? { scaledFrom: natural } : {}) };
     }
   } finally {
-    await task.destroy();
+    await task.destroy().finally(stopWatching);
   }
 }
 

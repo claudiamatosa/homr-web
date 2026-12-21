@@ -42,3 +42,16 @@ test('scales down a very large image', async ({ page }) => {
   };
   expect(result.pages).toEqual([{ file: 1, page: 1, width: 4800, height: 3200, scaledFrom: [9000, 6000] }]);
 });
+
+test('fails on a PDF with an image of more than 100 megapixels, wherever the image is', async ({ page }) => {
+  for (const place of ['xobject', 'inline', 'form'])
+    expect(await call(page, 'drawSizes', [], { pdfImage: [10_001, 10_000, place] }), place).toEqual({
+      error: { kind: 'too-large', page: 1 },
+    });
+});
+
+test('draws a PDF with a large image under the limit', async ({ page }) => {
+  expect(await call(page, 'drawSizes', [], { pdfImage: [6000, 8000, 'xobject'] })).toEqual({
+    pages: [{ file: 1, page: 1, width: 2479, height: 3508 }],
+  });
+});

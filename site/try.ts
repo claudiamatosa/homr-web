@@ -14,7 +14,8 @@ const result = find('result');
 const FAILURES: Record<ReadErrorKind, string> = {
   'no-music': 'No music was found. Choose a page with printed sheet music.',
   unreadable: 'The file can’t be opened. It may be damaged, locked with a password, or not a PDF or picture.',
-  'too-large': 'The file is too large. Use at most 200 MB a file, 200 pages and 100 megapixels a picture.',
+  'too-large':
+    'The file is too large. Use at most 200 MB a file, 200 pages and 100 megapixels a picture or an image in a PDF.',
   model: 'The models couldn’t be loaded. Check the connection and try again.',
   memory: 'The browser ran out of memory. Close other tabs, or choose fewer pages.',
 };

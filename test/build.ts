@@ -12,6 +12,8 @@ export function staleBuild(): string | undefined {
       .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
       .map((name) => join(root, 'src', 'node', name)),
     join(root, 'src', 'reading.ts'),
+    join(root, 'src', 'pages.ts'),
+    join(root, 'src', 'pdfWarnings.ts'),
   ];
   const newer = sources.find((file) => statSync(file).mtimeMs > statSync(built).mtimeMs);
   return newer

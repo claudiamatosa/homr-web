@@ -1,6 +1,11 @@
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { createCanvas } from '@napi-rs/canvas';
 import { expect, test, vi } from 'vitest';
+import { type ImagePlace, pdfWithImage } from '../../test/pdfs.ts';
 import { ReadError } from '../errors.ts';
 import type { DrawnPage } from '../pages.ts';
 import { countPages, drawPages } from './pages.ts';
@@ -190,4 +195,55 @@ test('stops between pages when asked to', async () => {
   await pages.next();
   stop.abort();
   await expect(pages.next()).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+const hostile = (place: ImagePlace = 'xobject') => new Blob([pdfWithImage(10_001, 10_000, place)]);
+
+test.each([
+  ['a page', 'xobject'],
+  ['the content of a page', 'inline'],
+  ['a form on a page', 'form'],
+] as const)(
+  'fails on a PDF with an image of more than 100 megapixels in %s, and writes nothing about it',
+  async (_, place) => {
+    let error: unknown;
+    const lines = await written(async () => {
+      error = await failure(drawPages([pdf(), hostile(place)]));
+    });
+    expect(error).toMatchObject({ name: 'ReadError', kind: 'too-large', page: 3, message: 'The picture is too large' });
+    expect(lines).toEqual([]);
+  },
+);
+
+test('draws a PDF with a large image under the limit, as before', async () => {
+  const [page] = await all(drawPages([new Blob([pdfWithImage(6000, 8000)])]));
+  expect(page.image).toMatchObject({ width: 2479, height: 3508 });
+  expect(isDark(page, 1240, 1754)).toBe(true);
+});
+
+test('fails at once, in little memory, on a PDF of a few kilobytes with an image of 400 megapixels', async () => {
+  // In a separate process, so that the peak memory of the drawing alone is measured, and so that a failure can't take
+  // the memory of the tests. Before the limit, drawing this page took 5.4 GB and 4.5 seconds.
+  const url = (path: string) => pathToFileURL(resolve(import.meta.dirname, path)).href;
+  const code = `
+    import { drawPages } from ${JSON.stringify(url('pages.ts'))};
+    import { pdfWithImage } from ${JSON.stringify(url('../../test/pdfs.ts'))};
+    const bytes = pdfWithImage(20_000, 20_000);
+    const started = performance.now();
+    let error;
+    try { for await (const page of drawPages([new Blob([bytes])])) {} } catch (e) { error = { kind: e.kind, page: e.page }; }
+    console.log(JSON.stringify({
+      bytes: bytes.length, error, seconds: (performance.now() - started) / 1000,
+      megabytes: process.resourceUsage().maxRSS / 1024,
+    }));`;
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ['--no-warnings', '--experimental-transform-types', '--max-old-space-size=1024', '--input-type=module', '-e', code],
+    { timeout: 60_000 },
+  );
+  const { bytes, error, seconds, megabytes } = JSON.parse(stdout);
+  expect(bytes).toBeLessThan(4096);
+  expect(error).toEqual({ kind: 'too-large', page: 1 });
+  expect(seconds).toBeLessThan(2);
+  expect(megabytes).toBeLessThan(1000);
 });

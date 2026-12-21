@@ -12,6 +12,7 @@ import { type FileKind, kindOf } from '../fileKind.ts';
 import { bgr } from '../homr/image.ts';
 import { textItemsOf } from '../homr/layout.ts';
 import { DPI, type DrawnPage, fitted, LIMITS } from '../pages.ts';
+import { removedImages, watchPdfWarnings } from '../pdfWarnings.ts';
 import { bytesOfKind, openFile, type ThreadFile } from './files.ts';
 import { claimedSize } from './pictureSize.ts';
 
@@ -39,16 +40,23 @@ async function loadPdfjs() {
   return pdfjs;
 }
 
-/** Opens a PDF for drawing or for counting pages, the only two places where the Node entry calls PDF.js. */
+/**
+ * Opens a PDF for drawing or for counting pages, the only two places where the Node entry calls PDF.js. The document
+ * and the watch of the warnings end together, with `close`.
+ */
 const open = async (bytes: Uint8Array) => {
   const { getDocument, VerbosityLevel } = await loadPdfjs();
-  return getDocument({
+  // A warning of PDF.js can hold text from the file: a server would then log text chosen by whoever sent it. The level
+  // is WARNINGS all the same, because a warning is the only trace of an image that PDF.js removes as too large, and
+  // while the document is open the watch keeps every warning of PDF.js from the console. PDF.js writes no errors to
+  // the console: failures reach the code as rejected promises. getDocument sets the level for the code of PDF.js in
+  // this thread and sends it to the code that parses the file, which runs here too, in the same thread.
+  const stopWatching = watchPdfWarnings({ quiet: true });
+  const task = getDocument({
     data: bytes,
-    // At the default level, PDF.js writes warnings about a file to the console, and a warning can hold text from the
-    // file: a server would then log text chosen by whoever sent it. ERRORS is the lowest level, and PDF.js writes no
-    // errors to the console: failures reach the code as rejected promises. getDocument sets the level for the code of
-    // PDF.js in this thread and sends it to the code that parses the file, which runs here too, in the same thread.
-    verbosity: VerbosityLevel.ERRORS,
+    verbosity: VerbosityLevel.WARNINGS,
+    // An image of more pixels is removed by PDF.js before it is decoded, with a warning that is counted.
+    maxImageSize: LIMITS.sourcePixels,
     // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports may need standard fonts.
     wasmUrl: `${assets}wasm/`,
     cMapUrl: `${assets}cmaps/`,
@@ -58,6 +66,7 @@ const open = async (bytes: Uint8Array) => {
     disableFontFace: true,
     useSystemFonts: false,
   });
+  return { task, close: () => task.destroy().finally(stopWatching) };
 };
 
 async function* pdfPages(
@@ -66,12 +75,12 @@ async function* pdfPages(
   first: number,
   { signal }: Options,
 ): AsyncGenerator<DrawnPage> {
-  const task = await open(bytes);
+  const { task, close } = await open(bytes);
   let pdf: Awaited<typeof task.promise>;
   try {
     pdf = await task.promise;
   } catch (error) {
-    await task.destroy();
+    await close();
     // A password, a broken file, or something that only starts like a PDF.
     throw new ReadError('unreadable', `This PDF can't be opened: ${(error as Error).message}`, first);
   }
@@ -86,6 +95,7 @@ async function* pdfPages(
       const [width, height, scaled] = fitted(...natural);
       if (scaled) viewport = page.getViewport({ scale: (DPI / 72) * (width / natural[0]) });
       const { canvas, context, pixels } = canvasOf(width, height);
+      const removed = removedImages();
       try {
         await page.render({
           canvas: canvas as unknown as HTMLCanvasElement,
@@ -95,13 +105,15 @@ async function* pdfPages(
       } catch (error) {
         throw new ReadError('unreadable', `Page ${n} can't be drawn: ${(error as Error).message}`, first + n - 1);
       }
+      // A page drawn without an image would be read as it is drawn: perhaps as a page without music.
+      if (removedImages() > removed) throw new ReadError('too-large', 'The picture is too large', first + n - 1);
       const image = pixels();
       const text = textItemsOf((await page.getTextContent()).items, viewport);
       page.cleanup();
       yield { file, page: n, image, text, ...(scaled ? { scaledFrom: natural } : {}) };
     }
   } finally {
-    await task.destroy();
+    await close();
   }
 }
 
@@ -197,13 +209,13 @@ export async function countPages(files: ThreadFile[]): Promise<number> {
       total++;
       continue;
     }
-    const task = await open(bytes);
+    const { task, close } = await open(bytes);
     try {
       total += (await task.promise).numPages;
     } catch {
       total++;
     } finally {
-      await task.destroy();
+      await close();
     }
   }
   return total;
