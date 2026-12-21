@@ -9,7 +9,8 @@ export class ReadError extends Error {
     message: string,
     /** The page it happened on, counting from 1 across all files, where known. */
     readonly page?: number,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
   }
 }

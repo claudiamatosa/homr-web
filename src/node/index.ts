@@ -11,7 +11,7 @@ export { MODELS, type Model } from '../manifest.ts';
 export type { PageLayout, PageResult, ReadResult, Warning } from '../protocol.ts';
 export type { Progress, Reader } from '../reader.ts';
 
-/** In Node there is no graphics card to choose, and PDF.js reads its assets from its own package. */
+/** In Node there is no graphics card to choose, and PDF.js reads the assets it needs from the pdfjs-dist package. */
 export type NodeReaderOptions = Omit<ReaderOptions, 'providers' | 'assets'>;
 
 /** Built, this file is index.js beside worker.js. Run from the sources, as tests may, both end in .ts. */
@@ -24,7 +24,7 @@ const FILE_BACKED =
 const fileBacked = (error: unknown) =>
   (error as { code?: string } | null)?.code === 'ERR_INVALID_STATE' && /file-backed/i.test((error as Error).message);
 
-/** A thread, seen as the web worker that the reader expects. */
+/** A thread, seen as the web worker that the reader is written for. */
 export function threadAsWorker(thread: Worker): WorkerLike {
   const failed: ((event: ErrorEvent) => void)[] = [];
   const fail = (message: string) => {
@@ -41,7 +41,7 @@ export function threadAsWorker(thread: Worker): WorkerLike {
       try {
         thread.postMessage(message, transfer as never);
       } catch (error) {
-        throw fileBacked(error) ? new ReadError('unreadable', FILE_BACKED) : error;
+        throw fileBacked(error) ? new ReadError('unreadable', FILE_BACKED, undefined, { cause: error }) : error;
       }
     },
     addEventListener(type: 'message' | 'error', listener: (event: never) => void) {

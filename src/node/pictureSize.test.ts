@@ -38,7 +38,7 @@ test('finds the size of each layout of WebP', () => {
 
 test.each([
   [
-    'a PNG that stops before its header ends',
+    'a PNG that stops before the header ends',
     'png',
     Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0),
   ],
@@ -51,11 +51,11 @@ test.each([
   ['a JPEG with no frame header', 'jpeg', Uint8Array.of(0xff, 0xd8, 0xff, 0xda, 0, 2, 0, 0, 0, 0)],
   ['a JPEG with a segment of no length', 'jpeg', Uint8Array.of(0xff, 0xd8, 0xff, 0xfe, 0, 0, 0, 0, 0, 0)],
   [
-    'a JPEG with an unknown segment before its frame header',
+    'a JPEG with an unknown segment before the frame header',
     'jpeg',
     Uint8Array.of(0xff, 0xd8, 0xff, 0xf0, 0, 2, 0xff, 0xc0, 0, 17, 8, 0, 9, 0, 9, 3, 0, 0, 0),
   ],
-  ['a JPEG that stops in its frame header', 'jpeg', Uint8Array.of(0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0)],
+  ['a JPEG that stops in the frame header', 'jpeg', Uint8Array.of(0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0)],
   [
     'a WebP of an unknown layout',
     'webp',

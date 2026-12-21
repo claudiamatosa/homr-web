@@ -5,7 +5,7 @@ import { ReadError } from '../errors.ts';
 import type { DrawnPage } from '../pages.ts';
 import { countPages, drawPages } from './pages.ts';
 
-/** A picture with a black square in its top left corner. */
+/** A picture with a black square in the top left corner. */
 function picture(width: number, height: number, type: 'image/png' | 'image/jpeg' | 'image/webp') {
   const canvas = createCanvas(width, height);
   const context = canvas.getContext('2d');
@@ -16,7 +16,7 @@ function picture(width: number, height: number, type: 'image/png' | 'image/jpeg'
   return new Blob([new Uint8Array(canvas.toBuffer(type as 'image/png'))]);
 }
 
-/** A JPEG that says it must be turned a quarter clockwise to be shown: orientation 6 in EXIF. */
+/** A JPEG marked to be turned a quarter clockwise to be shown: orientation 6 in EXIF. */
 async function turned(blob: Blob) {
   const jpeg = new Uint8Array(await blob.arrayBuffer());
   // biome-ignore format: one row for each part of the segment.
@@ -51,20 +51,20 @@ test.each(['image/png', 'image/jpeg', 'image/webp'] as const)('draws a %s pictur
   expect(isDark(page, 290, 10)).toBe(false);
 });
 
-test('turns a photo the way it says it was taken, as a browser does', async () => {
+test('turns a photo the way it is marked, as a browser does', async () => {
   const [page] = await all(drawPages([await turned(picture(300, 200, 'image/jpeg'))]));
   expect(page.image).toMatchObject({ width: 200, height: 300 });
   expect(isDark(page, 190, 10)).toBe(true);
   expect(isDark(page, 10, 10)).toBe(false);
 });
 
-test('draws a picture that is too wide smaller, and says so', async () => {
+test('draws a picture that is too wide smaller, and reports it', async () => {
   const [page] = await all(drawPages([picture(9600, 100, 'image/png')]));
   expect(page.image).toMatchObject({ width: 4800, height: 50 });
   expect(page.scaledFrom).toEqual([9600, 100]);
 });
 
-test('draws each page of a PDF at 300 dpi, with its words', async () => {
+test('draws each page of a PDF at 300 dpi, with the words', async () => {
   const pages = await all(drawPages([pdf()]));
   expect(pages.map(({ file, page }) => [file, page])).toEqual([
     [1, 1],
@@ -87,7 +87,7 @@ test('counts files and pages in order', async () => {
   ]);
 });
 
-test('refuses a file of another kind, whatever its name', async () => {
+test('fails on a file of another kind, whatever the name', async () => {
   const error = await failure(drawPages([new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'])]));
   expect(error).toBeInstanceOf(ReadError);
   expect(error).toMatchObject({ kind: 'unreadable', page: 1 });
@@ -95,12 +95,12 @@ test('refuses a file of another kind, whatever its name', async () => {
 
 test.each([
   ['an empty file', new Blob([])],
-  ['a PDF that stops after its first bytes', new Blob(['%PDF-1.4\n1 0 obj\n<< /Type /Catalog'])],
+  ['a PDF that stops after the first bytes', new Blob(['%PDF-1.4\n1 0 obj\n<< /Type /Catalog'])],
   [
-    'a picture that stops after its first bytes',
+    'a picture that stops after the first bytes',
     new Blob([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0)]),
   ],
-])('refuses %s', async (_, blob) => {
+])('fails on %s', async (_, blob) => {
   expect(await failure(drawPages([blob]))).toMatchObject({ name: 'ReadError', kind: 'unreadable' });
 });
 
@@ -108,19 +108,19 @@ test('counts a file that cannot be opened as one page', async () => {
   expect(await countPages([new Blob(['%PDF-1.4 broken']), new Blob(['text'])])).toBe(2);
 });
 
-test('refuses more than 200 files before drawing any', async () => {
+test('fails on more than 200 files before drawing any', async () => {
   const one = picture(10, 10, 'image/png');
   expect(await failure(drawPages(Array.from({ length: 201 }, () => one)))).toMatchObject({ kind: 'too-large' });
 });
 
-test('refuses a picture of more than 100 megapixels', async () => {
+test('fails on a picture of more than 100 megapixels', async () => {
   expect(await failure(drawPages([picture(10_001, 10_000, 'image/png')]))).toMatchObject({
     kind: 'too-large',
     page: 1,
   });
 });
 
-test('refuses a small file that claims a huge picture, before decoding it', async () => {
+test('fails on a small file that claims a huge picture, before decoding it', async () => {
   // Only the signature and the header of a PNG of 30,000 by 30,000: a decoder would fail on it as unreadable.
   // biome-ignore format: one row for each part of the file.
   const header = Uint8Array.of(

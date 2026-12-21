@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -21,29 +21,32 @@ async function readWithTraps() {
   const temporary = join(root, '.tmp');
   mkdirSync(temporary, { recursive: true });
   const home = mkdtempSync(join(temporary, 'telemetry-home-'));
+  let child: ChildProcess | undefined;
   const log = join(home, '..', `${home.split('/').pop()}.traps`);
   try {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, TRAP_LOG: log };
     // The variable is not set here: the library must set it itself.
     delete env.ORT_DISABLE_TELEMETRY;
     for (const name of ['XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME']) delete env[name];
-    const child = spawn(
+    child = spawn(
       process.execPath,
       ['--import', join(root, 'test', 'telemetry', 'traps.ts'), join(root, 'test', 'telemetry', 'read.ts')],
       { env, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let out = '';
     let err = '';
-    child.stdout.on('data', (chunk) => {
+    child.stdout?.on('data', (chunk) => {
       out += chunk;
     });
-    child.stderr.on('data', (chunk) => {
+    child.stderr?.on('data', (chunk) => {
       err += chunk;
     });
-    const code = await new Promise((done) => child.on('exit', done));
+    const code = await new Promise((done) => child?.on('exit', done));
     const trapped = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
     return { code, out, err, trapped, found: leftovers(home).map((path) => path.slice(home.length)) };
   } finally {
+    // A timeout leaves the child running: it ends before the folder it writes in is removed.
+    child?.kill('SIGKILL');
     rmSync(home, { recursive: true, force: true });
     rmSync(log, { force: true });
   }

@@ -14,7 +14,7 @@ const port = parentPort;
 const require = createRequire(import.meta.url);
 setCvLoader(() => {
   const module = require('@techstark/opencv-js');
-  // OpenCV.js starts when its then() is called, and gives the ready module to it. The module has a then() of its own,
+  // OpenCV.js starts when then() is called, and gives the ready module to it. The module has a then() too,
   // so it is passed on wrapped, never as the value of a promise.
   return new Promise((done) => module.then((cv: Cv) => done({ cv })));
 });

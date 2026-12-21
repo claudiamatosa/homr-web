@@ -11,7 +11,7 @@ import { serialize } from '../homr/xml.ts';
 import { drawPages } from './pages.ts';
 
 /**
- * The built package, read through its thread with the real models. Skipped where the models or the build are missing:
+ * The built package, read through a thread with the real models. Skipped where the models or the build are missing:
  * `npm run build` and scripts/prepareModels.ts make them.
  */
 const built = resolve(import.meta.dirname, '..', '..', 'dist', 'node', 'index.js');
@@ -75,7 +75,7 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
     }
   });
 
-  test('says there is no music on an empty page, and reads the next file', async () => {
+  test('reports no music on an empty page, and reads the next file', async () => {
     const reader = await entry.createReader({ loadModel });
     try {
       await expect(reader.read(blank())).rejects.toMatchObject({ name: 'ReadError', kind: 'no-music' });
@@ -115,7 +115,7 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
     }
   });
 
-  test('refuses a model that is not the expected one', async () => {
+  test('fails on a model that is not the expected one', async () => {
     const wrong = entry.createReader({ loadModel: async () => new Uint8Array([1, 2, 3]) });
     await expect(wrong).rejects.toMatchObject({ name: 'ReadError', kind: 'model' });
   });
@@ -127,7 +127,7 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
   });
 });
 
-test('the thread is given as the worker that the reader expects', async () => {
+test('the thread is given as the worker that the reader is written for', async () => {
   const { threadAsWorker } = await import('./index.ts');
   const listeners: Record<string, (value: unknown) => void> = {};
   const thread = {
@@ -155,4 +155,24 @@ test('the thread is given as the worker that the reader expects', async () => {
   worker.terminate();
   listeners.exit(1);
   expect(errors).toHaveLength(2);
+});
+
+test('a Blob that reads from a file is refused with the original error as the cause', async () => {
+  const { threadAsWorker } = await import('./index.ts');
+  const original = Object.assign(new Error('File-backed Blobs are not cloneable'), { code: 'ERR_INVALID_STATE' });
+  const thread = {
+    on: () => {},
+    postMessage: () => {
+      throw original;
+    },
+  };
+  const worker = threadAsWorker(thread as never);
+  expect(() => worker.postMessage({ type: 'read', id: 1, files: [] })).toThrow(
+    expect.objectContaining({ name: 'ReadError', kind: 'unreadable', cause: original }),
+  );
+  // Another error is passed on as it is.
+  thread.postMessage = () => {
+    throw new TypeError('other');
+  };
+  expect(() => worker.postMessage({ type: 'read', id: 1, files: [] })).toThrow(TypeError);
 });

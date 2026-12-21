@@ -1,5 +1,5 @@
 /**
- * The width and height a picture claims, read from its first bytes without decoding it. A small file can claim a
+ * The width and height a picture claims, read from the first bytes without decoding it. A small file can claim a
  * huge picture, and decoding it takes memory for every pixel, so the size is checked before the decoder runs.
  */
 import type { FileKind } from '../fileKind.ts';
@@ -12,7 +12,7 @@ const u24le = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8) | (b[at + 
 const u32be = (b: Uint8Array, at: number) => u16be(b, at) * 0x10000 + u16be(b, at + 2);
 const named = (b: Uint8Array, at: number, name: string) => [...name].every((c, i) => b[at + i] === c.charCodeAt(0));
 
-/** IHDR is always the first chunk: its width and height follow the 8 bytes of signature and 8 of chunk header. */
+/** IHDR is always the first chunk: the width and height follow the 8 bytes of signature and 8 of chunk header. */
 function png(b: Uint8Array): Size | null {
   if (b.length < 24 || !named(b, 12, 'IHDR')) return null;
   return [u32be(b, 16), u32be(b, 20)];
@@ -50,7 +50,7 @@ function jpeg(b: Uint8Array): Size | null {
   return null;
 }
 
-/** The first chunk says which of the three layouts follows. */
+/** The first chunk gives which of the three layouts follows. */
 function webp(b: Uint8Array): Size | null {
   if (b.length < 30) return null;
   if (named(b, 12, 'VP8X')) return [1 + u24le(b, 24), 1 + u24le(b, 27)];

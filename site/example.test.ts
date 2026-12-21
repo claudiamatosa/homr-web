@@ -6,7 +6,7 @@ import { haveModels, MODELS_FOLDER } from '../test/models.ts';
 const root = resolve(import.meta.dirname, '..');
 const ready = haveModels() && existsSync(join(root, 'dist', 'node', 'index.js'));
 
-/** The folder that the example expects: each model as <sha256>.onnx, made of links to the prepared models. */
+/** The folder that the example reads the models from: each model as <sha256>.onnx, made of links to the prepared models. */
 function modelsByHash() {
   const folder = join(root, '.tmp', 'models-by-hash');
   mkdirSync(folder, { recursive: true });

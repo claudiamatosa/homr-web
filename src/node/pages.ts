@@ -1,7 +1,7 @@
 /**
  * The pages of the files homr-web is given, drawn in Node: PDFs with the build of PDF.js for Node, and pictures with
  * @napi-rs/canvas. The sizes and limits are those of the browser (src/pages.ts); only the canvas differs, and the same
- * pages give the same music. Files are untrusted: their kind is told from their first bytes, PDF.js never evaluates
+ * pages give the same music. Files are untrusted: the kind of each is read from the first bytes, PDF.js never evaluates
  * code from them, and sizes and page counts are limited.
  */
 import { createRequire } from 'node:module';
@@ -18,7 +18,7 @@ interface Options {
   signal?: AbortSignal;
 }
 
-/** The folder of pdfjs-dist, ending in a slash: PDF.js reads its decoders, character maps and fonts from it. */
+/** The folder of pdfjs-dist, ending in a slash: the decoders, character maps and fonts of PDF.js are read from it. */
 const assets = `${dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))}/`;
 
 /** A white page, as a page is printed, to draw on and read BGR pixels back from. */
@@ -104,7 +104,7 @@ async function picture(blob: Blob, kind: Exclude<FileKind, 'pdf'>, file: number,
   if (claimed[0] * claimed[1] > LIMITS.sourcePixels) throw new ReadError('too-large', 'The picture is too large', at);
   let image: Awaited<ReturnType<typeof loadImage>>;
   try {
-    // A photo that says which way up it is comes out that way, as in a browser.
+    // A photo that is marked with the way up comes out that way, as in a browser.
     image = await loadImage(bytes);
   } catch (error) {
     throw new ReadError('unreadable', `This picture can't be opened: ${(error as Error).message}`, at);
