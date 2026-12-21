@@ -140,7 +140,7 @@ Cross-Origin-Embedder-Policy: require-corp</code></pre>
         <ul>
           <li><strong>Speed:</strong> in Chrome on a recent Mac, with threads, a page takes about 9 seconds, or 17 without WebGPU.</li>
           <li><strong>Size:</strong> at most 200 MB a file, 200 pages a read, and 100 megapixels a picture.</li>
-          <li><strong>Images in PDFs:</strong> an image inside a PDF may have at most 100 megapixels, in a browser and in Node. A PDF with a larger one fails as too large.</li>
+          <li><strong>Images in PDFs:</strong> A PDF with an image of more than 100 megapixels fails as too large, in a browser and in Node.</li>
           <li><strong>Phones:</strong> reading needs a lot of memory. On iPhones the browser has been seen to close or reload the page.</li>
           <li><strong>Music:</strong> printed music only, not handwriting. It is tested on clean PDFs and scans. Phone photos are not tested yet.</li>
         </ul>

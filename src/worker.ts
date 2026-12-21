@@ -57,7 +57,7 @@ const reading = createReading({
   post: (message, transfer) => scope.postMessage(message, transfer),
   createSession: async (name, bytes) => createSession(bytes, await providersFor(name)),
   drawPages: (files) => drawPages(files, { assets }),
-  countPages,
+  countPages: (files) => countPages(files, { assets }),
   timings: () => timings,
 });
 

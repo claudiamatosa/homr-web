@@ -45,13 +45,25 @@ test('scales down a very large image', async ({ page }) => {
 
 test('fails on a PDF with an image of more than 100 megapixels, wherever the image is', async ({ page }) => {
   for (const place of ['xobject', 'inline', 'form'])
-    expect(await call(page, 'drawSizes', [], { pdfImage: [10_001, 10_000, place] }), place).toEqual({
+    expect(await call(page, 'drawSizes', [], { pdfImages: [[[10_001, 10_000]], place] }), place).toEqual({
       error: { kind: 'too-large', page: 1 },
     });
 });
 
 test('draws a PDF with a large image under the limit', async ({ page }) => {
-  expect(await call(page, 'drawSizes', [], { pdfImage: [6000, 8000, 'xobject'] })).toEqual({
+  expect(await call(page, 'drawSizes', [], { pdfImages: [[[6000, 8000]], 'xobject'] })).toEqual({
     pages: [{ file: 1, page: 1, width: 2479, height: 3508 }],
+  });
+});
+
+test('fails on the second page of a PDF when the image over the limit is on it, and gives no pages', async ({
+  page,
+}) => {
+  const sizes = [
+    [100, 100],
+    [10_001, 10_000],
+  ];
+  expect(await call(page, 'drawSizes', [], { pdfImages: [sizes, 'xobject'] })).toEqual({
+    error: { kind: 'too-large', page: 2 },
   });
 });

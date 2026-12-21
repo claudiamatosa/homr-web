@@ -81,6 +81,34 @@ async function loadPdfjs() {
   return pdfjs;
 }
 
+/**
+ * Opens a PDF in the same way for drawing and for counting pages. The warnings of PDF.js are watched until `close`;
+ * those other than about removed images are still written to the console of the worker.
+ */
+export function openPdf(getDocument: typeof import('pdfjs-dist').getDocument, bytes: Uint8Array, assets: string) {
+  const stopWatching = watchPdfWarnings({ quiet: false });
+  let task: ReturnType<typeof getDocument>;
+  try {
+    task = getDocument({
+      data: bytes,
+      // An image of more pixels is removed by PDF.js before it is decoded, with a warning that drawPages counts.
+      maxImageSize: LIMITS.sourcePixels,
+      // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports may need standard fonts.
+      wasmUrl: `${assets}wasm/`,
+      cMapUrl: `${assets}cmaps/`,
+      standardFontDataUrl: `${assets}standard_fonts/`,
+      iccUrl: `${assets}iccs/`,
+      ownerDocument: workerDocument() as unknown as Document,
+      // Fetch the assets from the worker code of PDF.js, which uses plain fetch, not the document of the page.
+      useWorkerFetch: true,
+    });
+  } catch (error) {
+    stopWatching();
+    throw error;
+  }
+  return { task, close: () => task.destroy().finally(stopWatching) };
+}
+
 async function* pdfPages(
   bytes: Uint8Array,
   file: number,
@@ -88,27 +116,12 @@ async function* pdfPages(
   { assets, signal }: Options,
 ): AsyncGenerator<DrawnPage> {
   const { getDocument } = await loadPdfjs();
-  // Watched until the document is closed. Warnings other than those about removed images are still written to the
-  // console of the worker.
-  const stopWatching = watchPdfWarnings({ quiet: false });
-  const task = getDocument({
-    data: bytes,
-    // An image of more pixels is removed by PDF.js before it is decoded, with a warning that is counted below.
-    maxImageSize: LIMITS.sourcePixels,
-    // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports may need standard fonts.
-    wasmUrl: `${assets}wasm/`,
-    cMapUrl: `${assets}cmaps/`,
-    standardFontDataUrl: `${assets}standard_fonts/`,
-    iccUrl: `${assets}iccs/`,
-    ownerDocument: workerDocument() as unknown as Document,
-    // Fetch the assets from PDF.js's worker code, which uses plain fetch, not the page's document.
-    useWorkerFetch: true,
-  });
+  const { task, close } = openPdf(getDocument, bytes, assets);
   let pdf: Awaited<typeof task.promise>;
   try {
     pdf = await task.promise;
   } catch (error) {
-    await task.destroy().finally(stopWatching);
+    await close();
     // A password, a broken file, or something that only starts like a PDF.
     throw new ReadError('unreadable', `This PDF can't be opened: ${(error as Error).message}`, first);
   }
@@ -141,7 +154,7 @@ async function* pdfPages(
       yield { file, page: n, image, text, ...(scaled ? { scaledFrom: natural } : {}) };
     }
   } finally {
-    await task.destroy().finally(stopWatching);
+    await close();
   }
 }
 
@@ -196,7 +209,7 @@ export async function* drawPages(files: Blob[], options: Options): AsyncGenerato
 }
 
 /** How many pages the files have, for progress: PDFs are opened only to count them; a file that can't be opened counts 1. */
-export async function countPages(files: Blob[]): Promise<number> {
+export async function countPages(files: Blob[], { assets }: Pick<Options, 'assets'>): Promise<number> {
   let total = 0;
   for (const blob of files) {
     const kind = kindOf(new Uint8Array(await blob.slice(0, 16).arrayBuffer()));
@@ -205,17 +218,13 @@ export async function countPages(files: Blob[]): Promise<number> {
       continue;
     }
     const { getDocument } = await loadPdfjs();
-    const task = getDocument({
-      data: new Uint8Array(await blob.arrayBuffer()),
-      ownerDocument: workerDocument() as unknown as Document,
-      useWorkerFetch: true,
-    });
+    const { task, close } = openPdf(getDocument, new Uint8Array(await blob.arrayBuffer()), assets);
     try {
       total += (await task.promise).numPages;
     } catch {
       total++;
     } finally {
-      await task.destroy();
+      await close();
     }
   }
   return total;

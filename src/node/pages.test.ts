@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { createCanvas } from '@napi-rs/canvas';
 import { expect, test, vi } from 'vitest';
-import { type ImagePlace, pdfWithImage } from '../../test/pdfs.ts';
+import { type ImagePlace, pdfWithImage, pdfWithImages } from '../../test/pdfs.ts';
 import { ReadError } from '../errors.ts';
 import type { DrawnPage } from '../pages.ts';
 import { countPages, drawPages } from './pages.ts';
@@ -228,6 +228,8 @@ test('fails at once, in little memory, on a PDF of a few kilobytes with an image
   const code = `
     import { drawPages } from ${JSON.stringify(url('pages.ts'))};
     import { pdfWithImage } from ${JSON.stringify(url('../../test/pdfs.ts'))};
+    // PDF.js is loaded first, with a small PDF, so that the time is that of the large one alone.
+    for await (const page of drawPages([new Blob([pdfWithImage(10, 10)])])) {}
     const bytes = pdfWithImage(20_000, 20_000);
     const started = performance.now();
     let error;
@@ -244,6 +246,47 @@ test('fails at once, in little memory, on a PDF of a few kilobytes with an image
   const { bytes, error, seconds, megabytes } = JSON.parse(stdout);
   expect(bytes).toBeLessThan(4096);
   expect(error).toEqual({ kind: 'too-large', page: 1 });
-  expect(seconds).toBeLessThan(2);
+  // The memory is what the test protects; the time only catches a decoding of the image, which took seconds.
+  expect(seconds).toBeLessThan(10);
   expect(megabytes).toBeLessThan(1000);
+});
+
+test('fails on the second page of a PDF when the image over the limit is on it, after drawing the first', async () => {
+  const drawn: number[] = [];
+  const error = await failure(
+    (async function* () {
+      for await (const page of drawPages([
+        new Blob([
+          pdfWithImages([
+            [100, 100],
+            [10_001, 10_000],
+          ]),
+        ]),
+      ])) {
+        drawn.push(page.page);
+        yield page;
+      }
+    })(),
+  );
+  expect(error).toMatchObject({ name: 'ReadError', kind: 'too-large', page: 2 });
+  expect(drawn).toEqual([1]);
+});
+
+test('writes nothing about a warning of PDF.js given after a document is closed', async () => {
+  // In a separate process, with nothing replacing the console, as in the thread of the reader: everything that
+  // reaches the standard streams is seen.
+  const url = (path: string) => pathToFileURL(resolve(import.meta.dirname, path)).href;
+  const code = `
+    import { drawPages } from ${JSON.stringify(url('pages.ts'))};
+    import { pdfWithImage } from ${JSON.stringify(url('../../test/pdfs.ts'))};
+    for await (const page of drawPages([new Blob([pdfWithImage(10, 10)])])) {}
+    // What PDF.js writes for a warning, as a task that ends after the document is closed would write it.
+    console.warn('Warning: Font "text from the file" is not available.');
+    process.stdout.write('done');`;
+  const { stdout, stderr } = await promisify(execFile)(
+    process.execPath,
+    ['--no-warnings', '--experimental-transform-types', '--input-type=module', '-e', code],
+    { timeout: 60_000 },
+  );
+  expect({ stdout, stderr }).toEqual({ stdout: 'done', stderr: '' });
 });

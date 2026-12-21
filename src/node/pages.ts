@@ -34,9 +34,19 @@ function canvasOf(width: number, height: number) {
 
 let pdfjs: typeof import('pdfjs-dist') | undefined;
 
-/** The legacy build is the one PDF.js makes for Node. It draws on @napi-rs/canvas and starts no worker of its own. */
+/**
+ * The legacy build is the one PDF.js makes for Node. It draws on @napi-rs/canvas and starts no separate worker. Once
+ * it is loaded, a quiet watch stays on for the life of the thread, which belongs to the reader: no warning of PDF.js
+ * is written, even one given after a document is closed.
+ */
 async function loadPdfjs() {
-  pdfjs ??= (await import('pdfjs-dist/legacy/build/pdf.mjs')) as unknown as typeof import('pdfjs-dist');
+  if (!pdfjs) {
+    const loaded = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as unknown as typeof import('pdfjs-dist');
+    if (!pdfjs) {
+      watchPdfWarnings({ quiet: true });
+      pdfjs = loaded;
+    }
+  }
   return pdfjs;
 }
 
@@ -48,24 +58,31 @@ const open = async (bytes: Uint8Array) => {
   const { getDocument, VerbosityLevel } = await loadPdfjs();
   // A warning of PDF.js can hold text from the file: a server would then log text chosen by whoever sent it. The level
   // is WARNINGS all the same, because a warning is the only trace of an image that PDF.js removes as too large, and
-  // while the document is open the watch keeps every warning of PDF.js from the console. PDF.js writes no errors to
-  // the console: failures reach the code as rejected promises. getDocument sets the level for the code of PDF.js in
-  // this thread and sends it to the code that parses the file, which runs here too, in the same thread.
+  // the watches keep every warning of PDF.js from the console: the one started with PDF.js, and one for the document,
+  // which wraps console.warn as it is now, in case something replaced it since. PDF.js writes no errors to the
+  // console: failures reach the code as rejected promises. getDocument sets the level for the code of PDF.js in this
+  // thread and sends it to the code that parses the file, which runs here too, in the same thread.
   const stopWatching = watchPdfWarnings({ quiet: true });
-  const task = getDocument({
-    data: bytes,
-    verbosity: VerbosityLevel.WARNINGS,
-    // An image of more pixels is removed by PDF.js before it is decoded, with a warning that is counted.
-    maxImageSize: LIMITS.sourcePixels,
-    // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports may need standard fonts.
-    wasmUrl: `${assets}wasm/`,
-    cMapUrl: `${assets}cmaps/`,
-    standardFontDataUrl: `${assets}standard_fonts/`,
-    iccUrl: `${assets}iccs/`,
-    // Fonts are drawn as shapes by PDF.js itself: fonts of the computer would make pages differ between servers.
-    disableFontFace: true,
-    useSystemFonts: false,
-  });
+  let task: ReturnType<typeof getDocument>;
+  try {
+    task = getDocument({
+      data: bytes,
+      verbosity: VerbosityLevel.WARNINGS,
+      // An image of more pixels is removed by PDF.js before it is decoded, with a warning that is counted.
+      maxImageSize: LIMITS.sourcePixels,
+      // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports may need standard fonts.
+      wasmUrl: `${assets}wasm/`,
+      cMapUrl: `${assets}cmaps/`,
+      standardFontDataUrl: `${assets}standard_fonts/`,
+      iccUrl: `${assets}iccs/`,
+      // Fonts are drawn as shapes by PDF.js itself: fonts of the computer would make pages differ between servers.
+      disableFontFace: true,
+      useSystemFonts: false,
+    });
+  } catch (error) {
+    stopWatching();
+    throw error;
+  }
   return { task, close: () => task.destroy().finally(stopWatching) };
 };
 
