@@ -36,8 +36,8 @@ let pdfjs: typeof import('pdfjs-dist') | undefined;
 
 /**
  * The legacy build is the one PDF.js makes for Node. It draws on @napi-rs/canvas and starts no separate worker. Once
- * it is loaded, a quiet watch stays on for the life of the thread, which belongs to the reader: no warning of PDF.js
- * is written, even one given after a document is closed.
+ * it is loaded, a quiet watch stays on until the thread ends; the thread runs only the reader. No warning of PDF.js is
+ * written, even one given after a document is closed.
  */
 async function loadPdfjs() {
   if (!pdfjs) {

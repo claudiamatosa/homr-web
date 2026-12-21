@@ -78,3 +78,77 @@ test('leaves a console.warn that replaced the watch in place', () => {
   stop();
   expect(console.warn).toBe(later);
 });
+
+test('a watch of a document on top of a quiet watch that stays on counts a removed image once', () => {
+  const lines = recorded();
+  const before = removedImages();
+  // As in Node: the watch of the thread stays on, and each document starts and stops a watch of its own.
+  const stopThread = watchPdfWarnings({ quiet: true });
+  const thread = console.warn;
+  const stopDocument = watchPdfWarnings({ quiet: true });
+  console.warn(REMOVED_IMAGE);
+  console.warn('Warning: Font "from the file" is not available.');
+  stopDocument();
+  expect(console.warn).toBe(thread);
+  console.warn('Warning: given after the document is closed.');
+  expect(removedImages() - before).toBe(1);
+  expect(lines).toEqual([]);
+  stopThread();
+});
+
+test.each([
+  ['in the order they started', false, 'first'],
+  ['in the opposite order', false, 'second'],
+  ['in the order they started, when quiet', true, 'first'],
+  ['in the opposite order, when quiet', true, 'second'],
+] as const)('puts back console.warn as it was when two watches that overlap stop %s', (_, quiet, stopFirst) => {
+  const lines = recorded();
+  const original = console.warn;
+  const before = removedImages();
+  const first = watchPdfWarnings({ quiet });
+  const second = watchPdfWarnings({ quiet });
+  console.warn(REMOVED_IMAGE);
+  console.warn('Warning: Indexing all PDF objects');
+  if (stopFirst === 'first') {
+    first();
+    second();
+  } else {
+    second();
+    first();
+  }
+  expect(console.warn).toBe(original);
+  expect(removedImages() - before).toBe(1);
+  expect(lines).toEqual(quiet ? [] : [['Warning: Indexing all PDF objects']]);
+});
+
+test('a watch stopped twice puts back console.warn once, and leaves a later watch in place', () => {
+  const lines = recorded();
+  const original = console.warn;
+  const stop = watchPdfWarnings({ quiet: true });
+  stop();
+  stop();
+  expect(console.warn).toBe(original);
+  const later = watchPdfWarnings({ quiet: false });
+  const wrapper = console.warn;
+  stop();
+  expect(console.warn).toBe(wrapper);
+  later();
+  expect(console.warn).toBe(original);
+  expect(lines).toEqual([]);
+});
+
+test('a console.warn that replaces an open watch is kept when the watch stops, and receives what it is given', () => {
+  const lines = recorded();
+  const original = console.warn;
+  const before = removedImages();
+  const stop = watchPdfWarnings({ quiet: true });
+  const replacement = vi.fn();
+  console.warn = replacement;
+  stop();
+  expect(console.warn).toBe(replacement);
+  expect(console.warn).not.toBe(original);
+  console.warn(REMOVED_IMAGE);
+  expect(replacement).toHaveBeenCalledWith(REMOVED_IMAGE);
+  expect(removedImages()).toBe(before);
+  expect(lines).toEqual([]);
+});

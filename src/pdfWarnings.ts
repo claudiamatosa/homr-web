@@ -25,9 +25,9 @@ export const removedImages = () => removed;
 
 /**
  * Starts watching the warnings of PDF.js in this thread; the function given back stops it. Each watch wraps the
- * console.warn of the moment, so a watch started after something else replaced console.warn still sees the warnings.
- * While a watch is on, a removed image is counted once and not written, and with `quiet` no warning of PDF.js is
- * written at all. Anything else written with console.warn is written as before.
+ * console.warn of the moment, so a watch started after something else replaced console.warn still receives the
+ * warnings. While a watch is on, a removed image is counted once and not written, and with `quiet` no warning of
+ * PDF.js is written at all. Anything else written with console.warn is written as before.
  */
 export function watchPdfWarnings({ quiet }: { quiet: boolean }): () => void {
   const watch = { before: console.warn, on: true };

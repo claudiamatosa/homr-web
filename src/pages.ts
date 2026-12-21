@@ -71,7 +71,7 @@ const workerDocument = () => ({
 
 let pdfjs: typeof import('pdfjs-dist') | undefined;
 
-/** PDF.js runs inside this worker: its own worker code is loaded here, so it never starts a nested worker. */
+/** PDF.js runs inside this worker: the worker code of PDF.js is loaded here, so it never starts a nested worker. */
 async function loadPdfjs() {
   if (!pdfjs) {
     const worker = await import('pdfjs-dist/build/pdf.worker.mjs');
