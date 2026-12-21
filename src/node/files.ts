@@ -4,8 +4,9 @@
  * when each is needed. A path is opened as it is: the caller makes sure it names a file that may be read.
  */
 import { constants } from 'node:fs';
-import { type FileHandle, open } from 'node:fs/promises';
+import { type FileHandle, open, stat } from 'node:fs/promises';
 import { ReadError } from '../errors.ts';
+import { type FileKind, kindOf } from '../fileKind.ts';
 
 /** A file in a message to the thread: a Blob, or the absolute path of a file. */
 export type ThreadFile = Blob | string;
@@ -30,28 +31,62 @@ const ofBlob = (blob: Blob): Source => ({
   close: async () => {},
 });
 
+/** What crosses from the thread to the caller about a system error: the code, the errno and the syscall. */
+export interface SystemCause {
+  code: string;
+  errno?: number;
+  syscall?: string;
+}
+
 /**
- * The message names the number of the file and never the path, which may be private. The error from the system is the
- * cause, for the log of the server.
+ * The code, errno and syscall of a system error, and nothing else: the message and the `path` of a system error hold
+ * the whole path, which may be private. Undefined for anything without a code.
  */
-const cantOpen = (file: number, page: number | undefined, cause: unknown) =>
-  new ReadError('unreadable', `File ${file} can't be opened`, page, { cause });
+export function systemCause(error: unknown): SystemCause | undefined {
+  const { code, errno, syscall } = (error ?? {}) as Partial<Record<keyof SystemCause, unknown>>;
+  if (typeof code !== 'string') return undefined;
+  return {
+    code,
+    ...(typeof errno === 'number' ? { errno } : {}),
+    ...(typeof syscall === 'string' ? { syscall } : {}),
+  };
+}
+
+/** A file that is not a regular file or a folder: a pipe, a socket or a device, refused with this code. */
+const notRegular = (syscall: string): SystemCause => ({ code: 'ENOTREG', syscall });
+
+/**
+ * The message names the number of the file and never the path, which may be private. The cause holds only the code,
+ * errno and syscall of the system error (systemCause), and src/node/worker.ts sends exactly these to the caller.
+ */
+const cantOpen = (file: number, page: number | undefined, cause?: unknown) =>
+  new ReadError('unreadable', `File ${file} can't be opened`, page, { cause: systemCause(cause) });
+
+/** Folders open, and fail with EISDIR from the system at the first read; anything else that is not a file is refused. */
+const isAllowed = (stats: { isFile(): boolean; isDirectory(): boolean }) => stats.isFile() || stats.isDirectory();
 
 async function ofPath(path: string, file: number, page: number | undefined): Promise<Source> {
+  // Checked before opening, because opening some devices has side effects.
+  let before: Awaited<ReturnType<typeof stat>>;
+  try {
+    before = await stat(path);
+  } catch (error) {
+    throw cantOpen(file, page, error);
+  }
+  if (!isAllowed(before)) throw cantOpen(file, page, notRegular('stat'));
   let handle: FileHandle;
   try {
-    // Without O_NONBLOCK, opening a named pipe waits until something writes to it, which may be never.
+    // Without O_NONBLOCK, opening a named pipe waits until something writes to it, which may be never: the name may
+    // have been changed to one between the check above and this line.
     handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
     throw cantOpen(file, page, error);
   }
   let size: number;
   try {
+    // Checked again on what was opened, in case the name changed in between.
     const stats = await handle.stat();
-    // A folder opens, and fails with EISDIR from the system at the first read. Pipes, sockets and devices are refused
-    // here: the size of the file system means nothing for them.
-    if (!stats.isFile() && !stats.isDirectory())
-      throw cantOpen(file, page, new Error('Not a regular file or a folder'));
+    if (!isAllowed(stats)) throw cantOpen(file, page, notRegular('fstat'));
     size = stats.size;
   } catch (error) {
     await handle.close();
@@ -84,3 +119,13 @@ async function ofPath(path: string, file: number, page: number | undefined): Pro
 /** Opens the file numbered `file`, counting from 1; `page` is the page it starts on, for errors. */
 export const openFile = (thing: ThreadFile, file: number, page?: number): Promise<Source> =>
   typeof thing === 'string' ? ofPath(thing, file, page) : Promise.resolve(ofBlob(thing));
+
+/**
+ * The whole file, refused unless the first bytes show the same kind as `head()` showed: a file given by path is read
+ * twice, and may be changed in between. Blobs can't change, and pass.
+ */
+export async function bytesOfKind(source: Source, kind: FileKind, file: number, page?: number): Promise<Uint8Array> {
+  const bytes = await source.bytes();
+  if (kindOf(bytes.subarray(0, HEAD)) !== kind) throw cantOpen(file, page);
+  return bytes;
+}

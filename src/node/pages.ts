@@ -12,7 +12,7 @@ import { type FileKind, kindOf } from '../fileKind.ts';
 import { bgr } from '../homr/image.ts';
 import { textItemsOf } from '../homr/layout.ts';
 import { DPI, type DrawnPage, fitted, LIMITS } from '../pages.ts';
-import { openFile, type ThreadFile } from './files.ts';
+import { bytesOfKind, openFile, type ThreadFile } from './files.ts';
 import { claimedSize } from './pictureSize.ts';
 
 interface Options {
@@ -154,7 +154,7 @@ export async function* drawPages(files: ThreadFile[], options: Options = {}): As
         drawn++;
         if (drawn > LIMITS.pages) throw new ReadError('too-large', `More than ${LIMITS.pages} pages`, drawn);
       }
-      bytes = await source.bytes();
+      bytes = await bytesOfKind(source, kind, file, at);
     } finally {
       // The file is closed before any page of it is drawn: the bytes are all that is needed from here on.
       await source.close();
@@ -187,7 +187,7 @@ export async function countPages(files: ThreadFile[]): Promise<number> {
     const source = await openFile(given, index + 1).catch(() => undefined);
     let bytes: Uint8Array | undefined;
     try {
-      if (source && kindOf(await source.head()) === 'pdf') bytes = await source.bytes();
+      if (source && kindOf(await source.head()) === 'pdf') bytes = await bytesOfKind(source, 'pdf', index + 1);
     } catch {
       // Left to drawPages, which fails on it with the page.
     } finally {

@@ -1,10 +1,12 @@
 /** The thread of homr-web in Node: OpenCV.js, the models and the reading all run here, off the thread of the server. */
 import { createRequire } from 'node:module';
 import { parentPort } from 'node:worker_threads';
+import { ReadError } from '../errors.ts';
 import { type Cv, setCvLoader } from '../homr/cv.ts';
 import { createSession, setOrt } from '../homr/onnx.ts';
 import type { ToWorker } from '../protocol.ts';
 import { createReading } from '../reading.ts';
+import { type SystemCause, systemCause } from './files.ts';
 import { countPages, drawPages } from './pages.ts';
 import { requireTelemetryOff } from './telemetry.ts';
 
@@ -26,8 +28,12 @@ const ort = require('onnxruntime-node');
 setOrt(ort as unknown as Parameters<typeof setOrt>[0]);
 
 let timings = false;
+/** The code, errno and syscall of the system error behind the error being reported, if any (src/node/files.ts). */
+let cause: SystemCause | undefined;
 const reading = createReading({
-  post: (message, transfer = []) => port.postMessage(message, transfer as never),
+  // src/reading.ts sends the kind, message and page of an error; the cause, without the path, is added here.
+  post: (message, transfer = []) =>
+    port.postMessage(message.type === 'error' && cause ? { ...message, cause } : message, transfer as never),
   createSession: (_name, bytes) => createSession(bytes, ['cpu']),
   // The files of a read are Blobs or absolute paths (src/node/files.ts). src/reading.ts is typed for Blobs: the size of a
   // path is undefined there, so the check of sizes in src/reading.ts passes it on, and countPages checks it, first.
@@ -46,6 +52,11 @@ port.on('message', async (data: ToWorker) => {
     } else if (data.type === 'read') await reading.read(data.id, data.files);
     else throw new Error(`The Node worker of homr-web has no "${data.type}" message`);
   } catch (error) {
-    reading.reportError(error, id);
+    cause = error instanceof ReadError ? systemCause(error.cause) : undefined;
+    try {
+      reading.reportError(error, id);
+    } finally {
+      cause = undefined;
+    }
   }
 });

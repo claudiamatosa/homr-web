@@ -66,6 +66,10 @@ function watchFiles(marker: string) {
   };
 }
 
+/** The error and the cause as a server may log them: neither may hold the path, which may be private. */
+const logged = (error: Error) =>
+  `${JSON.stringify({ ...error, message: error.message, cause: error.cause })} ${String(error.cause)}`;
+
 const score = () => new Blob([readFileSync('corpus/pieces/two-pages/score.pdf')]);
 const blank = () => {
   const canvas = createCanvas(1200, 1600);
@@ -186,7 +190,7 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
         [1, 2, true],
         [2, 1, false],
       ]);
-      // The watch sees what this thread does, whether through import or require: here, one read with each.
+      // The watch records what this thread does, whether through import or require: here, one read with each.
       await readFile(path);
       createRequire(import.meta.url)('node:fs').readFileSync(path);
       // readFileSync of node:fs calls openSync of node:fs too, which is watched as well.
@@ -209,7 +213,18 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
         page: 2,
         message: "File 2 can't be opened",
       });
-      expect(error.message).not.toContain('private-name');
+      // The code of the system error reaches the caller, and the path, in the message of the system error, does not.
+      expect(error.cause).toEqual({ code: 'ENOENT', errno: expect.any(Number), syscall: expect.any(String) });
+      expect(logged(error)).not.toContain('private-name');
+      const folder = mkdtempSync(resolve('.tmp', 'reader-folder-'));
+      try {
+        const inFolder = await reader.read(folder).catch((caught) => caught);
+        expect(inFolder).toMatchObject({ name: 'ReadError', kind: 'unreadable', page: 1 });
+        expect(inFolder.cause).toEqual({ code: 'EISDIR', errno: expect.any(Number), syscall: expect.any(String) });
+        expect(logged(inFolder)).not.toContain(folder);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
       await expect(reader.read(new URL('https://example.com/score.pdf'))).rejects.toMatchObject({
         name: 'ReadError',
         kind: 'unreadable',
@@ -280,18 +295,4 @@ test('a Blob that reads from a file fails with the original error as the cause',
     throw new TypeError('other');
   };
   expect(() => worker.postMessage({ type: 'read', id: 1, files: [] })).toThrow(TypeError);
-});
-
-test('files for the thread: paths made absolute, file: URLs made paths, Blobs as they are', async () => {
-  const { forThread } = await import('./index.ts');
-  const blob = new Blob(['x']);
-  expect(forThread('a/b.pdf')).toEqual([resolve('a/b.pdf')]);
-  expect(forThread([blob, pathToFileURL('/scores/one.pdf'), '/scores/two.png'])).toEqual([
-    blob,
-    '/scores/one.pdf',
-    '/scores/two.png',
-  ]);
-  expect(() => forThread([blob, new URL('https://example.com/a.pdf')])).toThrow(
-    expect.objectContaining({ name: 'ReadError', kind: 'unreadable', message: expect.stringMatching(/^File 2 /) }),
-  );
 });

@@ -1,9 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import type { ReadError } from '../errors.ts';
+import { kindOf } from '../fileKind.ts';
 import { type DrawnPage, LIMITS } from '../pages.ts';
+import { bytesOfKind, openFile } from './files.ts';
 import { countPages, drawPages } from './pages.ts';
 
 /** Files given by path are opened by the thread: the same pages and the same errors as for the same bytes in a Blob. */
@@ -62,6 +66,18 @@ const failure = async (files: (Blob | string)[]) =>
     (error) => error,
   );
 
+/** The error and the cause as a server may log them: neither may hold the path, which may be private. */
+const logged = (error: ReadError) =>
+  `${JSON.stringify({ ...error, message: error.message, cause: error.cause })} ${String(error.cause)}`;
+
+/** A cause from the system that can cross to the main thread: the code, errno and syscall, and nothing else. */
+const onlyTheCode = (code: string) =>
+  expect.toSatisfy(
+    (cause: object) =>
+      (cause as { code?: string }).code === code &&
+      Object.keys(cause).every((key) => ['code', 'errno', 'syscall'].includes(key)),
+  );
+
 describe('a file given by path', () => {
   test.each([
     ['a PNG', () => picture(300, 200, 'image/png'), 'page.png'],
@@ -97,9 +113,9 @@ describe('a file given by path', () => {
   test('that is missing fails as a file that cannot be opened, with the system error as the cause', async () => {
     const path = join(folder, 'missing.pdf');
     const error = await failure([new Blob([picture(10, 10, 'image/png')]), path]);
-    expect(error).toMatchObject({ name: 'ReadError', kind: 'unreadable', page: 2, cause: { code: 'ENOENT' } });
+    expect(error).toMatchObject({ name: 'ReadError', kind: 'unreadable', page: 2, cause: onlyTheCode('ENOENT') });
     expect(error.message).toBe("File 2 can't be opened");
-    expect(error.message).not.toContain(folder);
+    expect(logged(error)).not.toContain(folder);
     // Counting pages goes on, and leaves the error to the drawing, as for a Blob that can't be opened.
     expect(await countPages([path])).toBe(1);
   });
@@ -108,9 +124,40 @@ describe('a file given by path', () => {
     const path = join(folder, 'a-folder.pdf');
     mkdirSync(path);
     const error = await failure([path]);
-    expect(error).toMatchObject({ name: 'ReadError', kind: 'unreadable', page: 1, cause: { code: 'EISDIR' } });
-    expect(error.message).not.toContain(folder);
+    expect(error).toMatchObject({ name: 'ReadError', kind: 'unreadable', page: 1, cause: onlyTheCode('EISDIR') });
+    expect(logged(error)).not.toContain(folder);
     expect(await countPages([path])).toBe(1);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'that is a named pipe is refused without being opened, with the code ENOTREG',
+    async () => {
+      const path = join(folder, 'pipe.pdf');
+      execFileSync('mkfifo', [path]);
+      // Opening a pipe for reading without O_NONBLOCK waits for a writer: a test that ends at all shows it was not.
+      const error = await failure([path]);
+      expect(error).toMatchObject({ name: 'ReadError', kind: 'unreadable', page: 1, cause: onlyTheCode('ENOTREG') });
+      expect(logged(error)).not.toContain(folder);
+      expect(await countPages([path])).toBe(1);
+    },
+  );
+
+  test('that changes between the first bytes and the whole file is refused', async () => {
+    const path = fileOf('changes.png', picture(20, 20, 'image/png'));
+    const source = await openFile(path, 1, 1);
+    try {
+      const kind = kindOf(await source.head());
+      expect(kind).toBe('png');
+      writeFileSync(path, 'Not a picture any more, but text of about the same length as the picture was, or longer.');
+      await expect(bytesOfKind(source, kind!, 1, 1)).rejects.toMatchObject({
+        name: 'ReadError',
+        kind: 'unreadable',
+        page: 1,
+        message: "File 1 can't be opened",
+      });
+    } finally {
+      await source.close();
+    }
   });
 
   test.each([
