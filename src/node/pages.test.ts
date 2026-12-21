@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createCanvas } from '@napi-rs/canvas';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ReadError } from '../errors.ts';
 import type { DrawnPage } from '../pages.ts';
 import { countPages, drawPages } from './pages.ts';
@@ -129,6 +129,59 @@ test('fails on a small file that claims a huge picture, before decoding it', asy
     0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30, 8, 0, 0, 0, 0,
   );
   expect(await failure(drawPages([new Blob([header])]))).toMatchObject({ kind: 'too-large', page: 1 });
+});
+
+/** The two-page score with a wrong offset for the cross-reference table: PDF.js still opens it, and warns by default. */
+const misplacedTable = () => {
+  const text = readFileSync('corpus/pieces/two-pages/score.pdf').toString('latin1');
+  const changed = text.replace('startxref\n40596', 'startxref\n40000');
+  if (changed === text) throw new Error('The fixture changed: the offset of the table was not found');
+  return new Blob([Buffer.from(changed, 'latin1')]);
+};
+
+/** Everything written to the console and to the standard streams of this thread while `run` runs. */
+async function written(run: () => Promise<unknown>) {
+  const lines: string[] = [];
+  const record = (...args: unknown[]) => {
+    lines.push(args.map(String).join(' '));
+    return true;
+  };
+  const spies = [
+    ...(['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(record),
+    ),
+    vi.spyOn(process.stderr, 'write').mockImplementation(record),
+    vi.spyOn(process.stdout, 'write').mockImplementation(record),
+  ];
+  try {
+    await run();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  return lines;
+}
+
+test('writes nothing to the console about a PDF that PDF.js warns about', async () => {
+  const lines = await written(async () => {
+    expect(await countPages([misplacedTable()])).toBe(2);
+    expect(await all(drawPages([misplacedTable()]))).toHaveLength(2);
+  });
+  expect(lines).toEqual([]);
+});
+
+test('writes nothing about a PDF that cannot be opened, which fails as before', async () => {
+  let error: unknown;
+  const lines = await written(async () => {
+    expect(await countPages([new Blob(['%PDF-1.4\n1 0 obj\n<< /Type /Catalog'])])).toBe(1);
+    error = await failure(drawPages([new Blob(['%PDF-1.4\n1 0 obj\n<< /Type /Catalog'])]));
+  });
+  expect(error).toMatchObject({
+    name: 'ReadError',
+    kind: 'unreadable',
+    page: 1,
+    message: expect.stringMatching(/^This PDF can't be opened: /),
+  });
+  expect(lines).toEqual([]);
 });
 
 test('stops between pages when asked to', async () => {

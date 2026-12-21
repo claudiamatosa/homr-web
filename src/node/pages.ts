@@ -38,9 +38,16 @@ async function loadPdfjs() {
   return pdfjs;
 }
 
-const open = async (bytes: Uint8Array) =>
-  (await loadPdfjs()).getDocument({
+/** Opens a PDF for drawing or for counting pages, the only two places where the Node entry calls PDF.js. */
+const open = async (bytes: Uint8Array) => {
+  const { getDocument, VerbosityLevel } = await loadPdfjs();
+  return getDocument({
     data: bytes,
+    // At the default level, PDF.js writes warnings about a file to the console, and a warning can hold text from the
+    // file: a server would then log text chosen by whoever sent it. ERRORS is the lowest level, and PDF.js writes no
+    // errors to the console: failures reach the code as rejected promises. getDocument sets the level for the code of
+    // PDF.js in this thread and sends it to the code that parses the file, which runs here too, in the same thread.
+    verbosity: VerbosityLevel.ERRORS,
     // Scans often use JBIG2 or JPEG 2000, which PDF.js decodes with WebAssembly; exports may need standard fonts.
     wasmUrl: `${assets}wasm/`,
     cMapUrl: `${assets}cmaps/`,
@@ -50,6 +57,7 @@ const open = async (bytes: Uint8Array) =>
     disableFontFace: true,
     useSystemFonts: false,
   });
+};
 
 async function* pdfPages(
   bytes: Uint8Array,
