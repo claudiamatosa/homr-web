@@ -8,10 +8,11 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { ReadError } from '../errors.ts';
-import { kindOf } from '../fileKind.ts';
+import { type FileKind, kindOf } from '../fileKind.ts';
 import { bgr } from '../homr/image.ts';
 import { textItemsOf } from '../homr/layout.ts';
 import { DPI, type DrawnPage, fitted, LIMITS } from '../pages.ts';
+import { claimedSize } from './pictureSize.ts';
 
 interface Options {
   signal?: AbortSignal;
@@ -95,11 +96,16 @@ async function* pdfPages(
   }
 }
 
-async function picture(blob: Blob, file: number, at: number): Promise<DrawnPage> {
+async function picture(blob: Blob, kind: Exclude<FileKind, 'pdf'>, file: number, at: number): Promise<DrawnPage> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  // Checked before decoding, which takes memory for every pixel the file claims, however small the file is.
+  const claimed = claimedSize(bytes, kind);
+  if (!claimed) throw new ReadError('unreadable', "This picture can't be opened: no size was found", at);
+  if (claimed[0] * claimed[1] > LIMITS.sourcePixels) throw new ReadError('too-large', 'The picture is too large', at);
   let image: Awaited<ReturnType<typeof loadImage>>;
   try {
     // A photo that says which way up it is comes out that way, as in a browser.
-    image = await loadImage(new Uint8Array(await blob.arrayBuffer()));
+    image = await loadImage(bytes);
   } catch (error) {
     throw new ReadError('unreadable', `This picture can't be opened: ${(error as Error).message}`, at);
   }
@@ -134,7 +140,7 @@ export async function* drawPages(files: Blob[], options: Options = {}): AsyncGen
     } else {
       drawn++;
       if (drawn > LIMITS.pages) throw new ReadError('too-large', `More than ${LIMITS.pages} pages`, drawn);
-      yield await picture(blob, file, at);
+      yield await picture(blob, kind, file, at);
     }
   }
 }

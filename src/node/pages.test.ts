@@ -120,6 +120,17 @@ test('refuses a picture of more than 100 megapixels', async () => {
   });
 });
 
+test('refuses a small file that claims a huge picture, before decoding it', async () => {
+  // Only the signature and the header of a PNG of 30,000 by 30,000: a decoder would fail on it as unreadable.
+  // biome-ignore format: one row for each part of the file.
+  const header = Uint8Array.of(
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+    0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30, 8, 0, 0, 0, 0,
+  );
+  expect(await failure(drawPages([new Blob([header])]))).toMatchObject({ kind: 'too-large', page: 1 });
+});
+
 test('stops between pages when asked to', async () => {
   const stop = new AbortController();
   const pages = drawPages([pdf()], { signal: stop.signal });
