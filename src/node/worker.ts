@@ -1,12 +1,12 @@
 /** The thread of homr-web in Node: OpenCV.js, the models and the reading all run here, off the thread of the server. */
 import { createRequire } from 'node:module';
 import { parentPort } from 'node:worker_threads';
-import * as ort from 'onnxruntime-node';
 import { type Cv, setCvLoader } from '../homr/cv.ts';
 import { createSession, setOrt } from '../homr/onnx.ts';
 import type { ToWorker } from '../protocol.ts';
 import { createReading } from '../reading.ts';
 import { countPages, drawPages } from './pages.ts';
+import { requireTelemetryOff } from './telemetry.ts';
 
 if (!parentPort) throw new Error('This file is the worker of homr-web: createReader starts it in a thread');
 const port = parentPort;
@@ -18,6 +18,10 @@ setCvLoader(() => {
   // so it is passed on wrapped, never as the value of a promise.
   return new Promise((done) => module.then((cv: Cv) => done({ cv })));
 });
+// The check comes first and the library is loaded with require, not a static import, which would run before the check:
+// onnxruntime-node sends usage data to Microsoft unless the variable is set when it loads.
+requireTelemetryOff();
+const ort = require('onnxruntime-node');
 // onnxruntime-node has the same sessions and tensors as onnxruntime-web, on the processor of the computer.
 setOrt(ort as unknown as Parameters<typeof setOrt>[0]);
 

@@ -2,6 +2,7 @@
 import { Worker } from 'node:worker_threads';
 import type { FromWorker } from '../protocol.ts';
 import { createReader as createReaderWith, type Reader, type ReaderOptions, type WorkerLike } from '../reader.ts';
+import { switchOffTelemetry } from './telemetry.ts';
 
 export { ReadError, type ReadErrorKind } from '../errors.ts';
 export type { LineLayout, Strip, TextItem } from '../homr/layout.ts';
@@ -43,6 +44,10 @@ export function threadAsWorker(thread: Worker): WorkerLike {
 /**
  * Starts a thread and gives it the models. `loadModel` returns the bytes of each model in `MODELS`: the library
  * downloads nothing. Read with `reader.read(blobs)`, and end the thread with `reader.close()`, which frees the models.
+ * Before the thread starts, this switches off the telemetry of onnxruntime-node (see telemetry.ts). In a worker thread of
+ * your own it can't, and throws unless ORT_DISABLE_TELEMETRY=1 was already set in the main thread.
  */
-export const createReader = (options: NodeReaderOptions): Promise<Reader> =>
-  createReaderWith(options, () => threadAsWorker(new Worker(workerFile())));
+export const createReader = async (options: NodeReaderOptions): Promise<Reader> => {
+  switchOffTelemetry();
+  return createReaderWith(options, () => threadAsWorker(new Worker(workerFile())));
+};

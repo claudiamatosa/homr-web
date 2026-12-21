@@ -69,6 +69,7 @@ reader.close();
 ```
 
 - **Same results:** the same pages give the same MusicXML as in a browser, and the tests check this. `read`, `close`, progress, warnings, layout and `ReadError` are the same too.
+- **Telemetry:** onnxruntime-node 1.31.1 contains telemetry of Microsoft. Unless `ORT_DISABLE_TELEMETRY=1` is in the real environment of the process before the library loads, it sends the brand of the processor, the version of the operating system, the size of the memory and the kind of container to `mobile.events.data.microsoft.com`, and keeps a device ID in a folder of your home. `createReader` sets the variable on the main thread before the thread of the reader starts, so nothing is sent. A thread can't set it, because it has a copy of the environment. If you call `createReader` from a worker thread of your own, set `ORT_DISABLE_TELEMETRY=1` in the main thread, or in the environment of the process, before that thread starts. Otherwise `createReader` throws. The thread of the reader checks the variable too, before it loads the library.
 - **The two libraries** are optional peer dependencies, so a browser project never downloads them.
 - **No `providers` and `assets` options:** there is no graphics card to choose, and PDF.js reads its files from its own package.
 - **Speed and memory:** about 11 seconds a page on a recent Mac, and about 1.6 GB while reading. `close()` ends the thread and gives the memory back.
