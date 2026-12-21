@@ -123,7 +123,7 @@ export async function nodeReader(options: NodeReaderOptions, startThread: () => 
       try {
         return await reader.read(files, readOptions);
       } catch (error) {
-        // src/reader.ts makes the ReadError from the kind, message and page; the cause is added here, as an Error has it.
+        // src/reader.ts makes the ReadError from the kind, message and page; the cause is added here, as for any Error.
         if (error instanceof ReadError && cause && error.cause === undefined)
           Object.defineProperty(error, 'cause', { value: cause, writable: true, configurable: true });
         throw error;

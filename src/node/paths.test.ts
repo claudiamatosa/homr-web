@@ -134,7 +134,7 @@ describe('a file given by path', () => {
     async () => {
       const path = join(folder, 'pipe.pdf');
       execFileSync('mkfifo', [path]);
-      // Opening a pipe for reading without O_NONBLOCK waits for a writer: a test that ends at all shows it was not.
+      // Opening a pipe for reading without O_NONBLOCK waits for a writer: a test that ends at all means it was not.
       const error = await failure([path]);
       expect(error).toMatchObject({ name: 'ReadError', kind: 'unreadable', page: 1, cause: onlyTheCode('ENOTREG') });
       expect(logged(error)).not.toContain(folder);

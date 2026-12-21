@@ -7,6 +7,7 @@ import { constants } from 'node:fs';
 import { type FileHandle, open, stat } from 'node:fs/promises';
 import { ReadError } from '../errors.ts';
 import { type FileKind, kindOf } from '../fileKind.ts';
+import type { FromWorker } from '../protocol.ts';
 
 /** A file in a message to the thread: a Blob, or the absolute path of a file. */
 export type ThreadFile = Blob | string;
@@ -52,12 +53,21 @@ export function systemCause(error: unknown): SystemCause | undefined {
   };
 }
 
+/**
+ * The message as the thread posts it: an error message gets the cause of a ReadError, as systemCause gives it, when
+ * there is one; any other message stays as it is.
+ */
+export function withCause(message: FromWorker, error: unknown): FromWorker | (FromWorker & { cause: SystemCause }) {
+  const cause = error instanceof ReadError ? systemCause(error.cause) : undefined;
+  return message.type === 'error' && cause ? { ...message, cause } : message;
+}
+
 /** A file that is not a regular file or a folder: a pipe, a socket or a device, refused with this code. */
 const notRegular = (syscall: string): SystemCause => ({ code: 'ENOTREG', syscall });
 
 /**
- * The message names the number of the file and never the path, which may be private. The cause holds only the code,
- * errno and syscall of the system error (systemCause), and src/node/worker.ts sends exactly these to the caller.
+ * The message holds the number of the file and never the path, which may be private. The cause holds only the code,
+ * errno and syscall of the system error (systemCause), and exactly these cross the thread (src/node/worker.ts).
  */
 const cantOpen = (file: number, page: number | undefined, cause?: unknown) =>
   new ReadError('unreadable', `File ${file} can't be opened`, page, { cause: systemCause(cause) });
@@ -121,7 +131,7 @@ export const openFile = (thing: ThreadFile, file: number, page?: number): Promis
   typeof thing === 'string' ? ofPath(thing, file, page) : Promise.resolve(ofBlob(thing));
 
 /**
- * The whole file, refused unless the first bytes show the same kind as `head()` showed: a file given by path is read
+ * The whole file, refused unless the kind of the first bytes is the kind found by `head()`: a file given by path is read
  * twice, and may be changed in between. Blobs can't change, and pass.
  */
 export async function bytesOfKind(source: Source, kind: FileKind, file: number, page?: number): Promise<Uint8Array> {
