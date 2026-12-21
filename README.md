@@ -71,10 +71,9 @@ export async function toMusicXml(path: string, modelsFolder = 'models') {
   });
 
   try {
-    // Files are Blobs, as in a browser. Make each one from the bytes: a Blob from openAsBlob can't be posted to the
-    // thread. The cost is that the whole file is held in memory while it is read.
-    const file = new Blob([await readFile(path)]);
-    const { musicXml, warnings, layout } = await reader.read([file]);
+    // The thread of the reader opens the file by path, so this thread never holds the bytes. Never pass a path that
+    // a user of your service chose: make the name yourself.
+    const { musicXml, warnings, layout } = await reader.read([path]);
     console.log(warnings, layout.length);
     return musicXml;
   } catch (error) {
@@ -86,9 +85,9 @@ export async function toMusicXml(path: string, modelsFolder = 'models') {
 }
 ```
 
-Make each file as a `Blob` from the bytes of the file, as above. A `Blob` from `openAsBlob` reads from the disk and can't be posted to a thread, so `read` fails with a `ReadError` of kind `unreadable`. The cost is that the whole file is held in memory while it is read.
+Pass paths, as above, to keep the files out of the memory of the main thread: a path is sent to the thread as text, and the thread opens the file, one file after another. `read` takes paths as text or as `file:` URLs, and `Blob`s, in any mix (the type `NodeFile`). A path is opened as it is, so it must never come from someone who uses your service unless you made the name yourself. If you hold the bytes already, pass `new Blob([bytes])`; a `Blob` from `openAsBlob` can't be posted to a thread, so `read` fails with a `ReadError` of kind `unreadable`.
 
-- **Same results:** the same pages give the same MusicXML as in a browser, and the tests check this. `read`, `close`, progress, warnings, layout and `ReadError` are the same too.
+- **Same results:** the same pages give the same MusicXML as in a browser, and the tests check this. `read`, `close`, progress, warnings, layout and `ReadError` are the same too, and `read` also takes paths.
 - **Telemetry:** onnxruntime-node 1.31.1 contains telemetry of Microsoft. Unless `ORT_DISABLE_TELEMETRY=1` is in the real environment of the process before the library loads, it sends the brand of the processor, the version of the operating system, the size of the memory and the kind of container to `mobile.events.data.microsoft.com`, and keeps a device ID in a folder of your home. `createReader` sets the variable on the main thread before the thread of the reader starts, so nothing is sent. A thread can't set it, because it has a copy of the environment. If you call `createReader` from a worker thread of your own, set `ORT_DISABLE_TELEMETRY=1` in the main thread, or in the environment of the process, before that thread starts. Otherwise `createReader` throws. Setting it inside your thread, or with the `env` option of `new Worker`, doesn't count: the library reads the environment of the process. The variable stays set in `process.env`, so processes you start later inherit it. The thread of the reader checks the variable too, before it loads the library.
 - **Console:** the Node entry writes nothing about a file to the console, so text from a file never reaches the log of your server.
 - **The two libraries** are optional peer dependencies, so a browser project never downloads them.

@@ -11,10 +11,9 @@ export async function toMusicXml(path: string, modelsFolder = 'models') {
   });
 
   try {
-    // Files are Blobs, as in a browser. Make each one from the bytes: a Blob from openAsBlob can't be posted to the
-    // thread. The cost is that the whole file is held in memory while it is read.
-    const file = new Blob([await readFile(path)]);
-    const { musicXml, warnings, layout } = await reader.read([file]);
+    // The thread of the reader opens the file by path, so this thread never holds the bytes. Never pass a path that
+    // a user of your service chose: make the name yourself.
+    const { musicXml, warnings, layout } = await reader.read([path]);
     console.log(warnings, layout.length);
     return musicXml;
   } catch (error) {

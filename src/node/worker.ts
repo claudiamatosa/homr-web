@@ -29,6 +29,8 @@ let timings = false;
 const reading = createReading({
   post: (message, transfer = []) => port.postMessage(message, transfer as never),
   createSession: (_name, bytes) => createSession(bytes, ['cpu']),
+  // The files of a read are Blobs or absolute paths (src/node/files.ts). src/reading.ts is typed for Blobs: the size of a
+  // path is undefined there, so the check of sizes in src/reading.ts passes it on, and countPages checks it, first.
   drawPages: (files) => drawPages(files),
   countPages,
   timings: () => timings,

@@ -12,6 +12,7 @@ import { type FileKind, kindOf } from '../fileKind.ts';
 import { bgr } from '../homr/image.ts';
 import { textItemsOf } from '../homr/layout.ts';
 import { DPI, type DrawnPage, fitted, LIMITS } from '../pages.ts';
+import { openFile, type ThreadFile } from './files.ts';
 import { claimedSize } from './pictureSize.ts';
 
 interface Options {
@@ -104,8 +105,12 @@ async function* pdfPages(
   }
 }
 
-async function picture(blob: Blob, kind: Exclude<FileKind, 'pdf'>, file: number, at: number): Promise<DrawnPage> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+async function picture(
+  bytes: Uint8Array,
+  kind: Exclude<FileKind, 'pdf'>,
+  file: number,
+  at: number,
+): Promise<DrawnPage> {
   // Checked before decoding, which takes memory for every pixel the file claims, however small the file is.
   const claimed = claimedSize(bytes, kind);
   if (!claimed) throw new ReadError('unreadable', "This picture can't be opened: no size was found", at);
@@ -126,42 +131,73 @@ async function picture(blob: Blob, kind: Exclude<FileKind, 'pdf'>, file: number,
   return { file, page: 1, image: pixels(), ...(scaled ? { scaledFrom: natural } : {}) };
 }
 
-const headOf = async (blob: Blob) => new Uint8Array(await blob.slice(0, 16).arrayBuffer());
-
-/** Every page of the files, in order, one at a time. */
-export async function* drawPages(files: Blob[], options: Options = {}): AsyncGenerator<DrawnPage> {
+/**
+ * Every page of the files, in order, one at a time. Each file is read into one buffer when the pages before it are done,
+ * and nothing here keeps the buffer once the pages of that file are drawn.
+ */
+export async function* drawPages(files: ThreadFile[], options: Options = {}): AsyncGenerator<DrawnPage> {
   if (files.length > LIMITS.pages)
     throw new ReadError('too-large', `More than ${LIMITS.pages} pages`, LIMITS.pages + 1);
   let drawn = 0;
-  for (const [index, blob] of files.entries()) {
+  for (const [index, given] of files.entries()) {
     options.signal?.throwIfAborted();
     const file = index + 1;
     const at = drawn + 1;
-    if (blob.size > LIMITS.fileBytes) throw new ReadError('too-large', `File ${file} is larger than 200 MB`, at);
-    const kind = kindOf(await headOf(blob));
-    if (kind === null) throw new ReadError('unreadable', `File ${file} is not a PDF, PNG, JPEG or WebP`, at);
+    const source = await openFile(given, file, at);
+    let bytes: Uint8Array;
+    let kind: FileKind | null;
+    try {
+      if (source.size > LIMITS.fileBytes) throw new ReadError('too-large', `File ${file} is larger than 200 MB`, at);
+      kind = kindOf(await source.head());
+      if (kind === null) throw new ReadError('unreadable', `File ${file} is not a PDF, PNG, JPEG or WebP`, at);
+      if (kind !== 'pdf') {
+        drawn++;
+        if (drawn > LIMITS.pages) throw new ReadError('too-large', `More than ${LIMITS.pages} pages`, drawn);
+      }
+      bytes = await source.bytes();
+    } finally {
+      // The file is closed before any page of it is drawn: the bytes are all that is needed from here on.
+      await source.close();
+    }
     if (kind === 'pdf') {
-      for await (const page of pdfPages(new Uint8Array(await blob.arrayBuffer()), file, at, options)) {
+      for await (const page of pdfPages(bytes, file, at, options)) {
         drawn++;
         yield page;
       }
-    } else {
-      drawn++;
-      if (drawn > LIMITS.pages) throw new ReadError('too-large', `More than ${LIMITS.pages} pages`, drawn);
-      yield await picture(blob, kind, file, at);
-    }
+    } else yield await picture(bytes, kind, file, at);
   }
 }
 
-/** How many pages the files have, for progress: PDFs are opened only to count them; a file that can't be opened counts 1. */
-export async function countPages(files: Blob[]): Promise<number> {
+/**
+ * How many pages the files have, for progress: PDFs are opened only to count them; a file that can't be opened counts
+ * 1, and fails when it is drawn. The sizes of files given by path are checked first, before any file is read, as
+ * src/reading.ts checks the sizes of Blobs before counting. A PDF is read here to be counted, and again by drawPages:
+ * keeping the bytes in between would hold every PDF of the read at once.
+ */
+export async function countPages(files: ThreadFile[]): Promise<number> {
+  for (const [index, given] of files.entries()) {
+    if (typeof given !== 'string') continue;
+    const source = await openFile(given, index + 1).catch(() => undefined);
+    if (!source) continue;
+    await source.close();
+    if (source.size > LIMITS.fileBytes) throw new ReadError('too-large', `File ${index + 1} is larger than 200 MB`);
+  }
   let total = 0;
-  for (const blob of files) {
-    if (kindOf(await headOf(blob)) !== 'pdf') {
+  for (const [index, given] of files.entries()) {
+    const source = await openFile(given, index + 1).catch(() => undefined);
+    let bytes: Uint8Array | undefined;
+    try {
+      if (source && kindOf(await source.head()) === 'pdf') bytes = await source.bytes();
+    } catch {
+      // Left to drawPages, which fails on it with the page.
+    } finally {
+      await source?.close();
+    }
+    if (!bytes) {
       total++;
       continue;
     }
-    const task = await open(new Uint8Array(await blob.arrayBuffer()));
+    const task = await open(bytes);
     try {
       total += (await task.promise).numPages;
     } catch {

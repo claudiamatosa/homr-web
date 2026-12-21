@@ -1,5 +1,7 @@
-import { existsSync, openAsBlob, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openAsBlob, readFileSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 import { beforeAll, describe, expect, test } from 'vitest';
@@ -17,6 +19,52 @@ import { drawPages } from './pages.ts';
 const built = resolve(import.meta.dirname, '..', '..', 'dist', 'node', 'index.js');
 const ready = haveModels() && existsSync(built);
 type Entry = typeof import('./index.ts');
+
+/**
+ * Wraps the functions of node:fs in this thread that open, read or measure a file, both for require and for import,
+ * and records each call about a path that contains `marker`. Each thread loads the modules again, so the thread of the
+ * reader is not affected. Gives the calls, and a function that puts the functions back.
+ */
+function watchFiles(marker: string) {
+  const fs = createRequire(import.meta.url)('node:fs');
+  const names = [
+    'open',
+    'openSync',
+    'openAsBlob',
+    'readFile',
+    'readFileSync',
+    'createReadStream',
+    'stat',
+    'statSync',
+    'lstat',
+    'lstatSync',
+    'access',
+    'accessSync',
+    'existsSync',
+  ];
+  const calls: string[] = [];
+  const originals: [Record<string, unknown>, string, unknown][] = [];
+  for (const [target, list] of [
+    [fs, names],
+    [fs.promises, ['open', 'readFile', 'stat', 'lstat', 'access']],
+  ] as const)
+    for (const name of list) {
+      const original = target[name] as (...args: unknown[]) => unknown;
+      originals.push([target, name, original]);
+      target[name] = function (this: unknown, ...args: unknown[]) {
+        if (String(args[0]).includes(marker)) calls.push(name);
+        return original.apply(this, args);
+      };
+    }
+  syncBuiltinESMExports();
+  return {
+    calls,
+    restore() {
+      for (const [target, name, original] of originals) target[name] = original;
+      syncBuiltinESMExports();
+    },
+  };
+}
 
 const score = () => new Blob([readFileSync('corpus/pieces/two-pages/score.pdf')]);
 const blank = () => {
@@ -115,6 +163,63 @@ describe.skipIf(!ready)('the reader of the built package', { timeout: 900_000 },
     }
   });
 
+  test('reads a file by path in the thread alone, and finds the music that the same file in a Blob gives', async () => {
+    mkdirSync('.tmp', { recursive: true });
+    const folder = mkdtempSync(resolve('.tmp', 'reader-paths-'));
+    const path = join(folder, 'opened-by-the-thread-only.pdf');
+    copyFileSync('corpus/pieces/two-pages/score.pdf', path);
+    const reader = await entry.createReader({ loadModel });
+    const watched = watchFiles('opened-by-the-thread-only');
+    try {
+      const byBlob = await reader.read(score());
+      // A relative path, the same path as a file: URL, and a list that mixes a path and a Blob.
+      const byPath = await reader.read(relative(process.cwd(), path));
+      const byUrl = await reader.read([pathToFileURL(path)]);
+      const mixed = await reader.read([path, blank()]);
+      expect(watched.calls).toEqual([]);
+      expect(byPath.musicXml).toBe(byBlob.musicXml);
+      expect(byUrl.musicXml).toBe(byBlob.musicXml);
+      expect(byPath.pages).toEqual(byBlob.pages.map((page) => ({ ...page, seconds: expect.any(Number) })));
+      expect(byPath.layout).toEqual(byBlob.layout);
+      expect(mixed.pages.map(({ file, page, staves }) => [file, page, staves > 0])).toEqual([
+        [1, 1, true],
+        [1, 2, true],
+        [2, 1, false],
+      ]);
+      // The watch sees what this thread does, whether through import or require: here, one read with each.
+      await readFile(path);
+      createRequire(import.meta.url)('node:fs').readFileSync(path);
+      // readFileSync of node:fs calls openSync of node:fs too, which is watched as well.
+      expect(watched.calls).toEqual(['readFile', 'readFileSync', 'openSync']);
+    } finally {
+      watched.restore();
+      reader.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  test('fails on a path that is missing as on a file that cannot be opened, and reads the next file', async () => {
+    const reader = await entry.createReader({ loadModel });
+    try {
+      const missing = resolve('.tmp', 'no-such-folder', 'private-name.pdf');
+      const error = await reader.read([blank(), missing]).catch((caught) => caught);
+      expect(error).toMatchObject({
+        name: 'ReadError',
+        kind: 'unreadable',
+        page: 2,
+        message: "File 2 can't be opened",
+      });
+      expect(error.message).not.toContain('private-name');
+      await expect(reader.read(new URL('https://example.com/score.pdf'))).rejects.toMatchObject({
+        name: 'ReadError',
+        kind: 'unreadable',
+      });
+      await expect(reader.read(blank())).rejects.toMatchObject({ kind: 'no-music' });
+    } finally {
+      reader.close();
+    }
+  });
+
   test('fails on a model that is not the expected one', async () => {
     const wrong = entry.createReader({ loadModel: async () => new Uint8Array([1, 2, 3]) });
     await expect(wrong).rejects.toMatchObject({ name: 'ReadError', kind: 'model' });
@@ -175,4 +280,18 @@ test('a Blob that reads from a file fails with the original error as the cause',
     throw new TypeError('other');
   };
   expect(() => worker.postMessage({ type: 'read', id: 1, files: [] })).toThrow(TypeError);
+});
+
+test('files for the thread: paths made absolute, file: URLs made paths, Blobs as they are', async () => {
+  const { forThread } = await import('./index.ts');
+  const blob = new Blob(['x']);
+  expect(forThread('a/b.pdf')).toEqual([resolve('a/b.pdf')]);
+  expect(forThread([blob, pathToFileURL('/scores/one.pdf'), '/scores/two.png'])).toEqual([
+    blob,
+    '/scores/one.pdf',
+    '/scores/two.png',
+  ]);
+  expect(() => forThread([blob, new URL('https://example.com/a.pdf')])).toThrow(
+    expect.objectContaining({ name: 'ReadError', kind: 'unreadable', message: expect.stringMatching(/^File 2 /) }),
+  );
 });
