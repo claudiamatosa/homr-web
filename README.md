@@ -4,7 +4,7 @@ Reads sheet music from PDFs and images in a web browser, and turns it into Music
 
 This is a browser port of [homr](https://github.com/liebharc/homr) by Christian Liebhardt and the homr contributors. All the music recognition comes from homr. This port only changes how it runs.
 
-It reads the same music as homr on all the test pieces of homr in Chrome, and on three of them in Firefox and in WebKit, the engine of Safari. It is not published on npm yet.
+It reads the same music as homr on all its test pieces in Chrome, and on three of them in Firefox and in WebKit, the engine of Safari. It is not published on npm yet.
 
 The [docs site](https://claudiamatosa.github.io/homr-web/) has the API, the models, what to serve, and a page that reads a file. `npm run site` builds it from `site/` into `.tmp/site`.
 
@@ -18,7 +18,7 @@ npm install "github:claudiamatosa/homr-web#e00a5db"
 import { createReader, MODELS, ReadError } from '@claudiamatosa/homr-web';
 
 // The library downloads nothing: the page fetches the models, and may keep them in a cache.
-// MODELS lists the address of each model at a fixed Hugging Face commit, with the size and SHA-256 of each.
+// MODELS lists the address of each model at a fixed Hugging Face commit, with its size and SHA-256.
 const reader = await createReader({
   loadModel: async (model) => (await fetch(model.url)).arrayBuffer(),
   onProgress: ({ step, done, total }) => console.log(step, done, total),
@@ -34,20 +34,20 @@ try {
 }
 ```
 
-- **Models:** about 175 MB in all. The SHA-256 of each model is checked: a stale cache or an error page from a proxy fails at once with `kind: 'model'`.
-- **Warnings:** `empty-page` (no staff found; the page is skipped), `low-resolution` (staff lines under 10 pixels apart, about 150 dpi or less), and `scaled-down` (a page or picture over 4800 pixels on the long side is drawn smaller).
-- **Layout:** for each page that has music, where each line of music is (the top staff, as shares of the page from the top left) and the measure that starts it, counted through the piece as in the MusicXML. For a PDF it also has the words of the page, from the text layer, with the places of the words: titles, composers and movement headings can be found from them. Pictures and scans have no words: for them it has `strips` instead, the parts of the page where a title or a heading may be printed, for text recognition. They are above the first line, above an indented line and above a line with more space than usual above it, in RGBA, at most 2,000 pixels wide.
+- **Models:** about 175 MB in all. The SHA-256 of each model is checked: a stale cache or a proxy's error page fails at once with `kind: 'model'`.
+- **Warnings:** `empty-page` (no staff found; the page is skipped), `low-resolution` (staff lines under 10 pixels apart, about 150 dpi or less), and `scaled-down` (a page or picture over 4800 pixels on its long side is drawn smaller).
+- **Layout:** for each page that has music, where each line of music is (its top staff, as shares of the page from the top left) and the measure that starts it, counted through the piece as in the MusicXML. For a PDF it also has the page's words, from its text layer, with their places: titles, composers and movement headings can be found from them. Pictures and scans have no words: for them it has `strips` instead, the parts of the page where a title or a heading may be printed, for text recognition. They are above the first line, above an indented line and above a line with more space than usual above it, in RGBA, at most 2,000 pixels wide.
 - **Limits:** at most 200 MB a file and 200 pages a read. A picture over 100 megapixels fails with `too-large`.
-- **Progress:** `models` steps count the models loaded, `pages` steps the pages read. A `pages` step also has `quarters`: how long the music read so far is, in quarter notes, from the time signatures (4/4 where none is printed). A page can use it to stop a piece that is too long before all of it has been read.
+- **Progress:** `models` steps count the models loaded, `pages` steps the pages read. A `pages` step also has `quarters`: how long the music read so far is, in quarter notes, from its time signatures (4/4 where none is printed). A page can use it to stop a piece that is too long before all of it has been read.
 - **Stopping:** aborting the `signal` ends the worker at once; the next `read` starts a new one and calls `loadModel` again.
 - **Speed:** segmentation and the encoder run on the graphics card through WebGPU where there is one, everything else on WebAssembly. In Chrome on a recent Mac a page takes about 9 seconds, or 17 without WebGPU. Pass `providers: 'wasm'` to never use WebGPU.
 
 ### What the page needs to serve
 
-- **The worker and the files it loads:** Vite (tested) copies them from the `new URL(..., import.meta.url)` references in the library: the worker, OpenCV.js and the WebAssembly file of onnxruntime. Other bundlers that follow these references should work too, but are not tested.
-- **The assets of PDF.js:** copy `node_modules/@claudiamatosa/homr-web/dist/pdfjs/` to the site, and pass the address of the folder as `assets` (it ends in a slash). Scans need the WebAssembly decoders; some PDFs need the fonts.
+- **The worker and its files:** Vite (tested) copies them from the `new URL(..., import.meta.url)` references in the library: the worker, OpenCV.js and the WebAssembly file of onnxruntime. Other bundlers that follow these references should work too, but are not tested.
+- **PDF.js's assets:** copy `node_modules/@claudiamatosa/homr-web/dist/pdfjs/` to the site, and pass its address as `assets` (it ends in a slash). Scans need its WebAssembly decoders; some PDFs need its fonts.
 - **Threads (optional, faster):** serve the page with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them, WebAssembly runs on one thread.
-- **Security policy:** the page itself can keep a strict policy with no `unsafe-eval`. The worker needs `'unsafe-eval'` and `'wasm-unsafe-eval'`, because OpenCV.js and onnxruntime-web build functions from text. Where the site can send headers, give the files of the worker a policy that allows those and `connect-src 'self'`. PDF.js, which reads the files, never builds code from text, and a test checks that.
+- **Security policy:** the page itself can keep a strict policy with no `unsafe-eval`. The worker needs `'unsafe-eval'` and `'wasm-unsafe-eval'`, because OpenCV.js and onnxruntime-web build functions from text. Where the site can send headers, give the worker's files a policy of their own that allows those and `connect-src 'self'`. PDF.js, which reads the files, never builds code from text, and a test checks that.
 
 ### In Node
 
@@ -63,7 +63,7 @@ import { createReader, ReadError } from '@claudiamatosa/homr-web/node';
 
 /** Reads a score from the disk of the server, with the models in a folder named by the SHA-256 of each one. */
 export async function toMusicXml(path: string, modelsFolder = 'models') {
-  // The library downloads nothing: You choose where the models are kept on the server.
+  // The library downloads nothing. You choose where the models are kept on the server.
   // MODELS, from the same import, lists the address of each one with the size and SHA-256 of each, which the library checks.
   const reader = await createReader({
     loadModel: (model) => readFile(`${modelsFolder}/${model.sha256}.onnx`),
@@ -97,13 +97,13 @@ Make each file as a `Blob` from the bytes of the file, as above. A `Blob` from `
 
 ## Related
 
-[homr-web by jymen](https://github.com/jymen/homr-web), published on npm as `homr-web`, is another browser port of homr, of release 0.7.0. It reads one page image at a time, and also reads chord symbols, titles and tablature. This port follows the newer main branch of homr (newer reading models, staff relations and number reading), reads multi-page PDFs as one piece, and is checked against homr step by step.
+[homr-web by jymen](https://github.com/jymen/homr-web), published on npm as `homr-web`, is another browser port of homr, of release 0.7.0. It reads one page image at a time, and also reads chord symbols, titles and tablature. This port follows homr's newer main branch (newer reading models, staff relations and number reading), reads multi-page PDFs as one piece, and is checked against homr step by step.
 
 ## Licences
 
-- **Code:** [AGPL-3.0](LICENSE), with the [homr app permission](LICENSE_EXCEPTION.md), the same as the `homr/` folder of homr. Everything in this repository is a port of that folder, so it stays under both. The permission lets apps that only call this library keep a licence of any kind.
+- **Code:** [AGPL-3.0](LICENSE), with the [homr app permission](LICENSE_EXCEPTION.md), the same as the `homr/` folder of homr. Everything in this repository is a port of that folder, so it stays under both. The permission lets apps that only call this library keep their own licence.
 - **Model weights:** [CC BY-SA 4.0](LICENSE_WEIGHTS.md), unchanged from homr. Credit them as: "homr model weights by the homr contributors, https://github.com/liebharc/homr, licensed under CC BY-SA 4.0".
-- The training data and the starting weights have separate terms. See [the licence FAQ of homr](https://github.com/liebharc/homr/blob/main/LICENSE_FAQ.md#model-weights) before using this commercially.
+- The training data and the starting weights have their own terms. See [homr's licence FAQ](https://github.com/liebharc/homr/blob/main/LICENSE_FAQ.md#model-weights) before using this commercially.
 
 ### If an app uses this library
 

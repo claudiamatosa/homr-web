@@ -157,7 +157,7 @@ test('the thread is given as the worker that the reader is written for', async (
   expect(errors).toHaveLength(2);
 });
 
-test('a Blob that reads from a file is refused with the original error as the cause', async () => {
+test('a Blob that reads from a file fails with the original error as the cause', async () => {
   const { threadAsWorker } = await import('./index.ts');
   const original = Object.assign(new Error('File-backed Blobs are not cloneable'), { code: 'ERR_INVALID_STATE' });
   const thread = {

@@ -50,7 +50,7 @@ function jpeg(b: Uint8Array): Size | null {
   return null;
 }
 
-/** The first chunk gives which of the three layouts follows. */
+/** The first chunk shows which of the three layouts follows. */
 function webp(b: Uint8Array): Size | null {
   if (b.length < 30) return null;
   if (named(b, 12, 'VP8X')) return [1 + u24le(b, 24), 1 + u24le(b, 27)];
